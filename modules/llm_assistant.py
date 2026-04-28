@@ -62,38 +62,60 @@ class LLMAssistant:
     
     def _classify_terrain(self, avg_elev, elev_range, avg_slope):
         """
-        根据海拔数据分类地形类型
+        根据海拔和坡度数据分类地形类型
+        更注重坡度对建设的实际影响
         """
         if avg_elev < 0:
             return '水域'
-        elif avg_elev < 20:
-            if elev_range < 10:
+        
+        is_flat = avg_slope < 1.0
+        is_mildly_undulating = 1.0 <= avg_slope < 3.0
+        is_undulating = 3.0 <= avg_slope < 5.0
+        is_steep = avg_slope >= 5.0
+        
+        if avg_elev < 20:
+            if is_flat:
                 return '冲积平原/三角洲'
             else:
-                return '低海拔平原'
+                return '低海拔起伏平原'
         elif avg_elev < 50:
-            return '平原'
-        elif avg_elev < 100:
-            if elev_range < 50:
-                return '高平原'
+            if is_flat:
+                return '平原'
             else:
                 return '起伏平原'
         elif avg_elev < 200:
-            if avg_slope < 2:
+            if is_flat:
                 return '台地'
+            elif is_mildly_undulating:
+                return '缓坡丘陵'
             else:
                 return '低丘陵'
         elif avg_elev < 500:
-            if elev_range < 100:
-                return '丘陵台地'
+            if is_flat:
+                return '高平原'
+            elif is_mildly_undulating:
+                return '缓坡台地'
             else:
                 return '丘陵'
         elif avg_elev < 1000:
-            return '低山'
+            if is_flat:
+                return '高原台地'
+            elif is_mildly_undulating:
+                return '缓坡低山'
+            else:
+                return '低山'
         elif avg_elev < 2000:
-            return '中山'
+            if is_flat:
+                return '高原'
+            elif is_mildly_undulating:
+                return '缓坡中山'
+            else:
+                return '中山'
         elif avg_elev < 3500:
-            return '高山'
+            if is_flat:
+                return '高原'
+            else:
+                return '高山'
         else:
             if avg_elev > 4000:
                 return '极高山/雪峰'
@@ -779,6 +801,11 @@ API端点: {self.llm_config['base_url']}
     def _evaluate_landing_suitability(self, stats, location_info, bounds, radius_km):
         """
         评估无人机起降适用性（规则引擎）
+        优化：坡度才是关键因素，海拔本身不是决定性因素
+        参考：
+        - 多旋翼无人机：坡度<5°通常都可以起降
+        - 固定翼无人机：需要更长的平坦跑道
+        - 海拔4000米以下中国很多地方都有无人机作业
         """
         avg_slope = stats['avg_slope']
         max_slope = stats['max_slope']
@@ -793,62 +820,68 @@ API端点: {self.llm_config['base_url']}
         issues = []
         recommendations = []
         
-        if avg_slope > 0.5:
+        if avg_slope > 2.0:
+            suitability_score -= 10
+            issues.append(f"平均坡度（{avg_slope:.2f}）对固定翼无人机有一定影响")
+        if avg_slope > 5.0:
             suitability_score -= 20
-            issues.append(f"平均坡度较大（{avg_slope:.2f}），可能影响起降稳定性")
-        if avg_slope > 1.0:
-            suitability_score -= 30
-            issues.append(f"平均坡度过大（{avg_slope:.2f}），不适合固定翼无人机起降")
+            issues.append(f"平均坡度较大（{avg_slope:.2f}），需要寻找更平坦的起降点")
         
-        if max_slope > 2.0:
-            suitability_score -= 15
-            issues.append(f"最大坡度较大（{max_slope:.2f}），需注意地形起伏")
-        
-        if elev_range > 100:
+        if max_slope > 10.0:
             suitability_score -= 10
-            issues.append(f"海拔差较大（{elev_range:.1f}米），区域内地形起伏明显")
+            issues.append(f"局部区域坡度较大（最大{max_slope:.2f}），需注意选择起降位置")
         
-        if avg_elev > 3000:
-            suitability_score -= 25
-            issues.append(f"高海拔地区（{avg_elev:.0f}米），空气稀薄，无人机续航和升力会受影响")
-            recommendations.append("建议使用高海拔专用无人机，注意飞行性能下降")
-        elif avg_elev > 1500:
+        if elev_range > 200:
+            suitability_score -= 5
+            issues.append(f"区域内海拔差较大（{elev_range:.1f}米），地形起伏明显")
+        
+        if avg_elev > 4000:
+            suitability_score -= 20
+            issues.append(f"高海拔地区（{avg_elev:.0f}米），空气稀薄，无人机性能会有所下降")
+            recommendations.append("建议使用高海拔专用无人机，注意电池性能下降")
+        elif avg_elev > 2500:
             suitability_score -= 10
-            issues.append(f"中高海拔地区（{avg_elev:.0f}米），需注意空气密度对飞行的影响")
+            issues.append(f"较高海拔地区（{avg_elev:.0f}米），需注意空气密度影响")
+            recommendations.append("注意高原地区的电池续航可能减少")
         
         terrain_issues = {
-            '水域': ("该区域为水域，不适合无人机起降", -100),
-            '山地': ("山地地形，地形起伏大，寻找平坦起降点", -40),
-            '低山': ("低山地形，存在一定坡度", -20),
-            '丘陵': ("丘陵地形，地形有起伏", -15),
-            '高原': ("高原地形，注意高海拔影响", -15),
+            '水域': ("水域区域，不适合无人机起降", -80),
             '极高山/雪峰': ("极高山/雪峰地区，不适合无人机操作", -80),
+            '山地': ("山地地形，建议选择平缓区域", -10),
+            '低山': ("低山地形，寻找平坦区域即可", -5),
+            '中山': ("中山地区，选择合适位置仍可起降", -8),
+            '高山': ("高山地区，需谨慎选择", -15),
         }
         
         if terrain_type in terrain_issues:
-            issue_text, penalty = terrain_issues[terrain_type]
-            suitability_score += penalty
-            issues.append(issue_text)
+            if avg_slope < 3.0:
+                penalty = terrain_issues[terrain_type][1] // 2
+                issues.append(f"{terrain_type}但地形平缓，可寻找合适起降点")
+                suitability_score += penalty
+            else:
+                issue_text, penalty = terrain_issues[terrain_type]
+                suitability_score += penalty
+                issues.append(issue_text)
         
-        if '平原' in terrain_type or '三角洲' in terrain_type:
-            recommendations.append("平原/三角洲地形，通常适合无人机起降")
-            recommendations.append("建议选择视野开阔、无障碍物的区域")
-        elif '丘陵' in terrain_type:
-            recommendations.append("丘陵地区，建议寻找山顶或鞍部等相对平坦区域")
-            recommendations.append("注意避开山谷和陡峭斜坡")
-        elif '山地' in terrain_type or '山' in terrain_type:
-            recommendations.append("山地地区操作需谨慎")
-            recommendations.append("建议在开阔的山脊或平缓区域起降")
-            recommendations.append("注意山谷风对飞行的影响")
+        favorable_terrain = ['平原', '三角洲', '台地', '高平原', '高原台地', '缓坡']
+        if any(ft in terrain_type for ft in favorable_terrain):
+            recommendations.append(f"{terrain_type}地形，通常非常适合无人机起降")
+            recommendations.append("选择视野开阔、无障碍物的区域即可")
+        
+        if '丘陵' in terrain_type:
+            recommendations.append("丘陵地区，建议寻找山顶、鞍部或开阔山谷等相对平坦区域")
+        elif '山' in terrain_type or '高原' in terrain_type:
+            recommendations.append(f"{terrain_type}地区，建议在开阔平缓区域起降")
+            recommendations.append("注意山谷风等局地气流影响")
         
         recommendations.extend([
-            "起降前需进行现场勘察，确认地面平整度",
-            "检查周围是否有高压线、建筑物等障碍物",
-            "确认风速和气象条件适合飞行",
-            "遵守当地无人机飞行管理规定"
+            "起降前进行现场勘察，确认地面平整度（多旋翼坡度<5°即可）",
+            "检查周围是否有高压线、高层建筑等障碍物",
+            "确认风速和气象条件（风速>10m/s建议不飞行）",
+            "遵守当地无人机飞行管理规定，远离机场和人口密集区"
         ])
         
-        if suitability_score >= 80:
+        if suitability_score >= 85:
             suitability_level = "非常适合"
         elif suitability_score >= 60:
             suitability_level = "比较适合"
@@ -916,7 +949,14 @@ API端点: {self.llm_config['base_url']}
         center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
         
         prompt = f"""
-你是一位无人机飞行专家和地形分析顾问。请根据以下数据，对该地区的无人机起降适用性进行专业分析。
+你是一位资深的无人机飞行专家和地形分析顾问。你非常了解中国的实际情况：
+- 西安（约400米）、兰州（约1500米）、昆明（约1900米）等城市都有大量无人机作业
+- 坡度才是关键因素，海拔本身不是决定性因素
+- 多旋翼无人机：坡度<5°通常都可以正常起降
+- 固定翼无人机：需要更长的平坦跑道（通常坡度<3°）
+- 中国有丰富的在各类地形上进行无人机作业的经验
+
+请根据以下数据，对该地区的无人机起降适用性进行专业、务实的分析。
 
 【地理位置】
 - 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
@@ -930,27 +970,28 @@ API端点: {self.llm_config['base_url']}
 【地形数据】
 - 最低海拔: {stats['min_elev']:.2f} 米
 - 最高海拔: {stats['max_elev']:.2f} 米
-- 平均海拔: {stats['avg_elev']:.2f} 米
+- 平均海拔: {stats['avg_elev']:.2f} 米（4000米以下通常都可以作业）
 - 海拔差: {stats['elev_range']:.2f} 米
-- 平均坡度: {stats['avg_slope']:.4f}
+- 平均坡度: {stats['avg_slope']:.4f}（坡度>5才会显著影响起降）
 - 最大坡度: {stats['max_slope']:.4f}
 - 地形类型: {stats['terrain_type']}
 
 请提供以下方面的专业分析：
 
 1. 【总体适用性评估】
-   - 该地区整体是否适合无人机起降？
+   - 该地区整体是否适合无人机起降？（注意：坡度<5、海拔<4000米通常都适合）
    - 适合哪些类型的无人机（多旋翼/固定翼/垂直起降）？
    - 给出1-100的适用性评分
+   - 主要优势和劣势（结合中国实际案例）
 
 2. 【最佳起降区域分析】
    - 根据地形特征，哪些区域最适合起降？
    - 需要避开哪些区域？
-   - 具体的地形特征要求（坡度、平整度、视野等）
+   - 具体的地形特征要求（坡度：多旋翼<5°，固定翼<3°）
 
 3. 【风险因素】
-   - 地形相关的飞行风险有哪些？
-   - 高海拔影响评估（如适用）
+   - 地形相关的飞行风险有哪些？（结合坡度分析，不要笼统）
+   - 高海拔影响评估（4000米以下主要考虑电池性能）
    - 可能的气象影响（结合地形）
 
 4. 【操作建议】
@@ -963,9 +1004,10 @@ API端点: {self.llm_config['base_url']}
    - 特殊区域（如靠近机场、人口密集区）的注意事项
 
 请用中文回答，要求：
-- 专业但实用
-- 结合具体数据进行分析
+- 专业但实用，符合中国实际
+- 结合具体数据，避免笼统判断
 - 提供可操作的建议
+- 不要因为"高原"或"低山"标签就否定起降可行性
 - 总字数控制在800-1200字
 """
         
@@ -1083,6 +1125,9 @@ API端点: {self.llm_config['base_url']}
     def _evaluate_construction_suitability(self, stats, location_info, bounds, radius_km, construction_type):
         """
         评估建筑选址适用性（规则引擎）
+        优化：坡度是关键因素，海拔本身不是决定性因素
+        参考中国实际情况：
+        - 西安（约400米）、兰州（约1500米）、昆明（约1900米）等城市都有大规模建设
         """
         avg_slope = stats['avg_slope']
         elev_range = stats['elev_range']
@@ -1094,67 +1139,81 @@ API端点: {self.llm_config['base_url']}
         recommendations = []
         
         slope_thresholds = {
-            'residential': (0.3, 0.5),
-            'commercial': (0.2, 0.4),
-            'industrial': (0.2, 0.3),
-            'infrastructure': (0.4, 0.6),
-            'agricultural': (0.5, 1.0),
-            'general': (0.4, 0.7)
+            'residential': (1.0, 3.0),
+            'commercial': (0.8, 2.5),
+            'industrial': (0.8, 2.0),
+            'infrastructure': (1.5, 4.0),
+            'agricultural': (2.0, 5.0),
+            'general': (1.2, 3.5)
         }
         
         low_slope, high_slope = slope_thresholds.get(construction_type, slope_thresholds['general'])
         
         if avg_slope > low_slope:
-            suitability_score -= 15
-            issues.append(f"平均坡度（{avg_slope:.2f}）可能增加{construction_type}建设成本")
+            suitability_score -= 10
+            issues.append(f"平均坡度（{avg_slope:.2f}）可能增加部分建设成本")
         if avg_slope > high_slope:
-            suitability_score -= 30
-            issues.append(f"平均坡度过大（{avg_slope:.2f}），{construction_type}建设难度显著增加")
+            suitability_score -= 25
+            issues.append(f"平均坡度较大（{avg_slope:.2f}），需要更多场地平整工作")
         
-        if elev_range > 50:
-            suitability_score -= 10
-            issues.append(f"区域内海拔差较大（{elev_range:.1f}米），场地平整工程量大")
+        if elev_range > 100:
+            suitability_score -= 5
+            issues.append(f"区域内海拔差较大（{elev_range:.1f}米），场地规划需考虑竖向设计")
+        elif elev_range > 50:
+            suitability_score -= 3
+            issues.append(f"区域内有一定海拔起伏（{elev_range:.1f}米）")
         
-        if avg_elev > 2000:
-            suitability_score -= 20
-            issues.append(f"高海拔地区（{avg_elev:.0f}米），建筑材料和人工成本较高")
-            recommendations.append("高海拔地区建设需考虑材料性能和施工条件")
+        if avg_elev > 3000:
+            suitability_score -= 15
+            issues.append(f"高海拔地区（{avg_elev:.0f}米），需考虑高寒气候和材料适应性")
+            recommendations.append("高海拔地区建议使用耐低温材料，注意施工季节安排")
+        elif avg_elev > 2000:
+            suitability_score -= 8
+            issues.append(f"较高海拔地区（{avg_elev:.0f}米），需注意气候影响")
+            recommendations.append("建议考虑高原地区的特殊气候条件")
         elif avg_elev > 1000:
-            suitability_score -= 10
-            issues.append(f"中高海拔地区（{avg_elev:.0f}米），需注意气候影响")
+            suitability_score -= 3
+            recommendations.append("中海拔地区（如兰州、昆明等）已有丰富的建筑经验")
         
         terrain_constraints = {
-            '水域': ("水域区域，不适合建筑", -100),
-            '极高山/雪峰': ("极高山/雪峰地区，不适合建筑", -100),
-            '山地': ("山地地形，建筑成本高", -40),
-            '低山': ("低山地形，存在地形限制", -20),
-            '高原': ("高原地形，高海拔影响", -15),
+            '水域': ("水域区域，不适合建筑", -80),
+            '极高山/雪峰': ("极高山/雪峰地区，不适合建筑", -80),
+            '山地': ("山地地形，需选择平缓区域建设", -15),
+            '低山': ("低山地形，建议选择平缓台地", -8),
+            '中山': ("中山地区，需评估具体选址", -10),
+            '高山': ("高山地区，建设条件受限", -20),
         }
         
         if terrain_type in terrain_constraints:
-            issue_text, penalty = terrain_constraints[terrain_type]
-            suitability_score += penalty
-            issues.append(issue_text)
+            if avg_slope < 1.0:
+                penalty = terrain_constraints[terrain_type][1] // 2
+                issues.append(f"{terrain_type}但地形平缓，可通过合理规划适应建设")
+                suitability_score += penalty
+            else:
+                issue_text, penalty = terrain_constraints[terrain_type]
+                suitability_score += penalty
+                issues.append(issue_text)
         
-        if '平原' in terrain_type or '三角洲' in terrain_type:
-            recommendations.append("平原/三角洲地形，通常适合各类建筑")
-            recommendations.append("注意地基承载力和地下水位")
+        favorable_terrain = ['平原', '三角洲', '台地', '高平原', '高原台地', '缓坡']
+        if any(ft in terrain_type for ft in favorable_terrain):
+            recommendations.append(f"{terrain_type}地形，通常适合各类建筑")
+            recommendations.append("建议进行详细地质勘察以确认地基条件")
         
         recommendations.extend([
-            "建议进行详细的地质勘察",
-            "评估地基承载力和稳定性",
-            "考虑防洪、排水等市政要求",
-            "遵守当地建筑规范和规划要求"
+            "进行详细的工程地质勘察",
+            "评估地基承载力和场地稳定性",
+            "考虑防洪标准和排水系统规划",
+            "遵守当地城乡规划和建筑规范"
         ])
         
-        if suitability_score >= 80:
+        if suitability_score >= 85:
             suitability_level = "非常适合"
-        elif suitability_score >= 60:
+        elif suitability_score >= 70:
             suitability_level = "比较适合"
-        elif suitability_score >= 40:
+        elif suitability_score >= 50:
             suitability_level = "一般"
-        elif suitability_score >= 20:
-            suitability_level = "不太适合"
+        elif suitability_score >= 30:
+            suitability_level = "需要特殊规划"
         else:
             suitability_level = "不适合"
         
@@ -1216,7 +1275,13 @@ API端点: {self.llm_config['base_url']}
         center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
         
         prompt = f"""
-你是一位资深的城市规划师、土木工程师和建筑选址专家。请根据以下数据，对该地区的{construction_type}选址进行专业分析。
+你是一位资深的中国城市规划师、土木工程师和建筑选址专家。你非常了解中国的实际情况，比如：
+- 西安（约400米，黄土高原台地）是中国历史古都，房地产发展非常活跃
+- 兰州（约1500米）、昆明（约1900米）等中高海拔城市都有大规模建设
+- 坡度才是关键影响因素，海拔本身不是决定性因素
+- 中国有丰富的在各类地形上进行建设的工程经验
+
+请根据以下数据，对该地区的{construction_type}选址进行专业、务实的分析。
 
 【地理位置】
 - 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
@@ -1225,10 +1290,10 @@ API端点: {self.llm_config['base_url']}
 - 地质背景: {location_info['geological_context']}
 
 【地形数据】
-- 平均海拔: {stats['avg_elev']:.2f} 米
+- 平均海拔: {stats['avg_elev']:.2f} 米（注意：3000米以下在中国都不算高海拔限制）
 - 海拔范围: {stats['min_elev']:.2f}m ~ {stats['max_elev']:.2f}m
 - 海拔差: {stats['elev_range']:.2f} 米
-- 平均坡度: {stats['avg_slope']:.4f}
+- 平均坡度: {stats['avg_slope']:.4f}（坡度>3才会显著增加建设成本）
 - 最大坡度: {stats['max_slope']:.4f}
 - 地形类型: {stats['terrain_type']}
 
@@ -1237,33 +1302,34 @@ API端点: {self.llm_config['base_url']}
 请提供以下方面的专业分析：
 
 1. 【总体适用性评估】
-   - 该地区是否适合{construction_type}建设？
+   - 该地区是否适合{construction_type}建设？（注意：坡度<3、海拔<3000米通常都适合）
    - 给出1-100的适用性评分
-   - 主要优势和劣势
+   - 主要优势和劣势（结合中国实际案例）
 
 2. 【地形影响分析】
-   - 坡度对建设成本的影响
-   - 海拔高度的影响
+   - 坡度对建设成本的影响（坡度<1基本无影响，1-3轻微增加，>3才显著）
+   - 海拔高度的影响（3000米以下主要考虑气候，不是工程限制）
    - 地形起伏对场地规划的要求
 
 3. 【工程建议】
-   - 地基处理建议
-   - 场地平整方案
+   - 地基处理建议（结合中国类似城市的经验）
+   - 场地平整方案（坡度较小的情况下可能只需少量平整）
    - 排水系统设计建议
 
 4. 【风险评估】
-   - 地质灾害风险（滑坡、泥石流等）
+   - 地质灾害风险（结合区域特征分析，不要笼统说地形不好）
    - 气候相关风险
    - 环境保护要求
 
 5. 【成本估算参考】
-   - 地形相关的额外成本估算
-   - 与平坦地区相比的成本差异
+   - 地形相关的额外成本估算（坡度<1通常增加<5%，1-3增加5-15%）
+   - 与平坦地区相比的成本差异（海拔2000米以下成本差异<10%）
 
 请用中文回答，要求：
-- 专业但实用
-- 结合具体数据
+- 专业但实用，符合中国实际
+- 结合具体数据，避免笼统判断
 - 提供可操作的建议
+- 不要因为"高原"或"低山"标签就否定建设可行性
 - 总字数控制在800-1200字
 """
         
