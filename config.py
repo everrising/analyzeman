@@ -105,3 +105,7 @@ class Config:
         (2000, 4000, 'high_mountains'),
         (4000, 9999, 'snow_peaks'),
     ]
+    
+    CACHE_ENABLED = os.getenv('CACHE_ENABLED', 'true').lower() == 'true'
+    CACHE_MAX_SIZE = int(os.getenv('CACHE_MAX_SIZE', '100'))
+    CACHE_TTL = int(os.getenv('CACHE_TTL', '3600'))
