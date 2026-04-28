@@ -5,11 +5,27 @@ from openai import OpenAI
 
 class LLMAssistant:
     def __init__(self):
-        self.api_key = Config.OPENAI_API_KEY
+        self.llm_config = Config.get_llm_config()
         self.client = None
+        self.model = self.llm_config['model']
+        self.provider = self.llm_config['provider']
         
-        if self.api_key:
-            self.client = OpenAI(api_key=self.api_key)
+        if self.llm_config['api_key'] and self.llm_config['base_url']:
+            try:
+                self.client = OpenAI(
+                    api_key=self.llm_config['api_key'],
+                    base_url=self.llm_config['base_url']
+                )
+                print(f"[LLM] 已配置模型提供商: {self.provider}")
+                print(f"[LLM] API端点: {self.llm_config['base_url']}")
+                print(f"[LLM] 模型: {self.model}")
+            except Exception as e:
+                print(f"[LLM] 初始化客户端失败: {e}")
+                self.client = None
+        elif self.llm_config['api_key']:
+            print(f"[LLM] 警告: API密钥已配置，但缺少API端点地址")
+            print(f"[LLM] 当前提供商: {self.provider}")
+            print(f"[LLM] 请确保 LLM_BASE_URL 已正确配置")
     
     def _calculate_terrain_stats(self, elevation_data):
         """
@@ -278,7 +294,8 @@ class LLMAssistant:
 {'='*60}
 【说明】
 此分析基于地形数据自动生成。
-配置OpenAI API密钥可获得更专业的AI智能分析。
+配置LLM API密钥可获得更专业的AI智能分析。
+当前支持的模型提供商: OpenAI, DeepSeek, 智谱AI, 通义千问, Moonshot, 硅基流动等
 {'='*60}
 """
         
@@ -349,7 +366,7 @@ class LLMAssistant:
         
         try:
             response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model=self.model,
                 messages=[
                     {
                         "role": "system", 
@@ -370,6 +387,11 @@ class LLMAssistant:
 {'='*60}
                     地形分析报告（AI智能分析）
 {'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+API端点: {self.llm_config['base_url']}
 
 【基本信息】
 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
@@ -425,7 +447,7 @@ class LLMAssistant:
                 system_prompt += f"\n\n以下是相关上下文信息（当前分析的地形区域）：\n{context}\n"
             
             response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model=self.model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": question}
@@ -467,7 +489,16 @@ class LLMAssistant:
 
 【说明】
 这是预设的地理知识解答。
-配置OpenAI API密钥可获得更智能、更个性化的回答。
+配置LLM API密钥可获得更智能、更个性化的回答。
+
+当前支持的模型提供商：
+- OpenAI (GPT系列)
+- DeepSeek (深度求索)
+- 智谱AI (GLM系列)
+- 通义千问 (阿里云)
+- Moonshot (月之暗面)
+- 硅基流动 (SiliconFlow)
+- 以及所有兼容OpenAI API格式的服务商
 
 如果您有其他问题，可以询问：
 - 地形类型的区别
@@ -481,10 +512,19 @@ class LLMAssistant:
 
 抱歉，我暂时无法回答这个问题。
 
-配置OpenAI API密钥后，我可以：
+配置LLM API密钥后，我可以：
 1. 回答各类地理问题
 2. 分析地形特征和成因
 3. 提供专业的地理知识解答
+
+支持的模型提供商：
+- OpenAI (GPT-3.5, GPT-4, GPT-4o)
+- DeepSeek (deepseek-chat, deepseek-reasoner)
+- 智谱AI (glm-4, glm-3-turbo)
+- 通义千问 (qwen-plus, qwen-max)
+- Moonshot (moonshot-v1系列)
+- 硅基流动 (多种开源模型)
+- 以及其他兼容OpenAI API格式的服务商
 
 常见问题示例：
 - "这个地区的地形特点是什么？"
@@ -542,7 +582,7 @@ class LLMAssistant:
 """
             
             response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model=self.model,
                 messages=[
                     {
                         "role": "system",
@@ -566,7 +606,7 @@ class LLMAssistant:
         """
         默认地图改进建议
         """
-        return """
+        return f"""
 【地图改进建议】
 
 一、颜色方案优化
@@ -585,8 +625,11 @@ class LLMAssistant:
 3. 支持图层切换（地形/卫星/标准）
 
 四、专业建议
-配置OpenAI API密钥可获得：
+配置LLM API密钥可获得：
 - 详细的专业地图设计建议
 - 与主流地图的对比分析
 - 个性化的优化方案
+
+当前支持的模型提供商：
+- OpenAI, DeepSeek, 智谱AI, 通义千问, Moonshot, 硅基流动等
 """
