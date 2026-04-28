@@ -786,6 +786,9 @@ API端点: {self.llm_config['base_url']}
         avg_elev = stats['avg_elev']
         terrain_type = stats['terrain_type']
         
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
         suitability_score = 100
         issues = []
         recommendations = []
@@ -892,6 +895,8 @@ API端点: {self.llm_config['base_url']}
 """
         for i, rec in enumerate(recommendations, 1):
             analysis += f"{i}. {rec}\n"
+        
+        stats['suitability_score'] = max(0, min(100, int(suitability_score)))
         
         analysis += f"""
 {'='*60}
@@ -1021,7 +1026,7 @@ API端点: {self.llm_config['base_url']}
 
 {'='*60}
 【基础评估摘要】
-综合评分: {max(0, min(100, int(stats.get('suitability_score', 50)))} 分
+综合评分: {max(0, min(100, int(stats.get('suitability_score', 50))))} 分
 平均海拔: {stats['avg_elev']:.1f}m | 海拔差: {stats['elev_range']:.1f}m
 平均坡度: {stats['avg_slope']:.4f}
 

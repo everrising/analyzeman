@@ -357,17 +357,15 @@ def analyze_drone_landing():
         if os.path.exists(terrain_image_path):
             terrain_image = terrain_image_path
         
-        lat = result_data.get('center', {}).get('lat', 0)
-        lng = result_data.get('center', {}).get('lng', 0)
+        if not bounds:
+            lat = result_data.get('center', {}).get('lat', 0)
+            lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(lat, lng, radius)
         
-        from modules.terrain_data import TerrainDataFetcher
-        temp_fetcher = TerrainDataFetcher()
-        temp_bounds = temp_fetcher.calculate_bounds(lat, lng, radius)
-        
-        elevation_grid = temp_fetcher.generate_simulated_elevation(temp_bounds, grid_size=50)
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=50)
         
         analysis = assistant.analyze_drone_landing_sites(
-            elevation_grid, temp_bounds, radius, terrain_image
+            elevation_grid, bounds, radius, terrain_image
         )
         
         return jsonify({
@@ -405,17 +403,17 @@ def analyze_construction():
             })
         
         radius = result_data.get('radius', 5)
-        lat = result_data.get('center', {}).get('lat', 0)
-        lng = result_data.get('center', {}).get('lng', 0)
+        bounds = result_data.get('bounds', {})
         
-        from modules.terrain_data import TerrainDataFetcher
-        temp_fetcher = TerrainDataFetcher()
-        temp_bounds = temp_fetcher.calculate_bounds(lat, lng, radius)
+        if not bounds:
+            lat = result_data.get('center', {}).get('lat', 0)
+            lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(lat, lng, radius)
         
-        elevation_grid = temp_fetcher.generate_simulated_elevation(temp_bounds, grid_size=50)
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=50)
         
         analysis = assistant.analyze_construction_suitability(
-            elevation_grid, temp_bounds, radius, construction_type
+            elevation_grid, bounds, radius, construction_type
         )
         
         return jsonify({
