@@ -125,11 +125,12 @@ class MapRenderer:
         """
         专业级地形渲染
         支持晕渲效果、等高线、色阶等高级功能
+        使用平滑插值消除方块感
         """
-        fig_width = 14
-        fig_height = 12
+        fig_width = 16
+        fig_height = 14
         
-        fig = plt.figure(figsize=(fig_width, fig_height))
+        fig = plt.figure(figsize=(fig_width, fig_height), dpi=150)
         
         gs = fig.add_gridspec(1, 1)
         ax = fig.add_subplot(gs[0, 0])
@@ -151,7 +152,8 @@ class MapRenderer:
                     bounds['max_lat']
                 ],
                 origin='lower',
-                alpha=0.4
+                alpha=0.35,
+                interpolation='lanczos'
             )
         
         im = ax.imshow(
@@ -166,7 +168,8 @@ class MapRenderer:
             origin='lower',
             vmin=min_elev,
             vmax=max_elev,
-            alpha=0.7 if add_hillshade else 1.0
+            alpha=0.8 if add_hillshade else 1.0,
+            interpolation='lanczos'
         )
         
         if add_contours:
@@ -369,19 +372,20 @@ class MapRenderer:
     def render_combined_map(self, terrain_image, elevation_grid, bounds, output_path=None, show=True):
         """
         渲染组合地图（对比视图）
+        使用平滑插值消除方块感
         """
         terrain_image = self._enhance_terrain_image(terrain_image)
         
-        fig = plt.figure(figsize=(18, 9))
+        fig = plt.figure(figsize=(20, 10), dpi=150)
         
         gs = fig.add_gridspec(1, 2, width_ratios=[1, 1], wspace=0.15)
         
         ax1 = fig.add_subplot(gs[0, 0])
         
-        ax1.imshow(terrain_image)
+        ax1.imshow(terrain_image, interpolation='lanczos')
         ax1.set_title(
             '地形卫星图',
-            fontsize=12,
+            fontsize=13,
             fontweight='bold',
             pad=10
         )
@@ -403,7 +407,8 @@ class MapRenderer:
                 bounds['max_lat']
             ],
             origin='lower',
-            alpha=0.4
+            alpha=0.35,
+            interpolation='lanczos'
         )
         
         im = ax2.imshow(
@@ -418,7 +423,8 @@ class MapRenderer:
             origin='lower',
             vmin=min_elev,
             vmax=max_elev,
-            alpha=0.7
+            alpha=0.8,
+            interpolation='lanczos'
         )
         
         ax2.set_title(

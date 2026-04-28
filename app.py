@@ -2,11 +2,13 @@ import os
 import sys
 import json
 import base64
+import math
 from datetime import datetime
 from io import BytesIO
 from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
+import matplotlib.pyplot as plt
 
 # 添加项目路径
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -262,9 +264,6 @@ def query_geography():
             'success': False,
             'message': str(e)
         }), 500
-
-import math
-import matplotlib.pyplot as plt
 
 if __name__ == '__main__':
     print("=" * 60)

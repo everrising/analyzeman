@@ -575,6 +575,7 @@
         let resultData = null;
         let currentMapType = 'terrain';
         let currentZoom = 1;
+        let originalScale = null;
         
         async function loadResult() {
             const taskId = window.location.pathname.split('/').pop();
@@ -584,6 +585,13 @@
                 resultData = await response.json();
                 
                 if (response.ok) {
+                    if (resultData.scale) {
+                        originalScale = {
+                            scale_km: resultData.scale.scale_km,
+                            scale_pixels: resultData.scale.scale_pixels,
+                            km_per_pixel: resultData.scale.km_per_pixel
+                        };
+                    }
                     displayResult(resultData);
                 } else {
                     showError(resultData.message || '加载失败');
@@ -620,11 +628,7 @@
                 analysisContent.textContent = 'AI分析功能需要配置OpenAI API密钥。当前显示的是模拟地形数据。';
             }
             
-            if (data.scale) {
-                const scaleBar = document.getElementById('scaleBar');
-                document.getElementById('scaleText').textContent = `比例尺: ${data.scale.scale_km} km`;
-                document.getElementById('scaleLine').style.width = `${data.scale.scale_pixels}px`;
-            }
+            updateScaleDisplay();
         }
         
         function updateMapImage() {
@@ -647,7 +651,7 @@
         }
         
         function zoomIn() {
-            if (currentZoom < 3) {
+            if (currentZoom < 5) {
                 currentZoom += 0.25;
                 updateZoom();
             }
@@ -665,11 +669,53 @@
             updateZoom();
         }
         
+        function updateScaleDisplay() {
+            if (!originalScale) return;
+            
+            const dynamicScaleKm = originalScale.scale_km / currentZoom;
+            const dynamicScalePixels = originalScale.scale_pixels * currentZoom;
+            
+            let displayKm = dynamicScaleKm;
+            let displayPixels = dynamicScalePixels;
+            
+            if (displayKm < 0.1) {
+                displayKm = displayKm * 1000;
+                document.getElementById('scaleText').textContent = `比例尺: ${displayKm.toFixed(1)} m`;
+            } else if (displayKm < 1) {
+                document.getElementById('scaleText').textContent = `比例尺: ${displayKm.toFixed(2)} km`;
+            } else {
+                document.getElementById('scaleText').textContent = `比例尺: ${displayKm.toFixed(1)} km`;
+            }
+            
+            displayPixels = Math.min(Math.max(displayPixels, 30), 200);
+            document.getElementById('scaleLine').style.width = `${displayPixels}px`;
+        }
+        
         function updateZoom() {
             const mapImage = document.getElementById('mapImage');
             mapImage.style.transform = `scale(${currentZoom})`;
             document.getElementById('zoomLevel').textContent = `缩放: ${Math.round(currentZoom * 100)}%`;
+            
+            updateScaleDisplay();
         }
+        
+        function initWheelZoom() {
+            const mapWrapper = document.getElementById('mapWrapper');
+            
+            mapWrapper.addEventListener('wheel', function(e) {
+                e.preventDefault();
+                
+                if (e.deltaY < 0) {
+                    zoomIn();
+                } else {
+                    zoomOut();
+                }
+            }, { passive: false });
+        }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            initWheelZoom();
+        });
         
         async function sendQuestion() {
             const input = document.getElementById('chatInput');

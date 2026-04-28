@@ -154,9 +154,10 @@ class TerrainDataFetcher:
                 'city': 'eastern_china'
             }
     
-    def _generate_perlin_noise(self, grid_size, seed, scale=10.0, octaves=3):
+    def _generate_perlin_noise(self, grid_size, seed, scale=10.0, octaves=6):
         """
-        生成Perlin风格的噪声用于模拟地形
+        生成高分辨率Perlin风格的噪声用于模拟地形
+        使用更多八度和细节来减少方块感
         """
         np.random.seed(seed)
         
@@ -164,25 +165,42 @@ class TerrainDataFetcher:
         
         for octave in range(octaves):
             freq = 2 ** octave
-            amplitude = 1.0 / freq
+            amplitude = 1.0 / (freq ** 0.7)
             
-            # 生成不同频率的噪声
             x = np.linspace(0, scale * freq, grid_size)
             y = np.linspace(0, scale * freq, grid_size)
             xx, yy = np.meshgrid(x, y)
             
-            # 组合多个正弦和余弦波
+            phase1 = np.random.rand() * 100
+            phase2 = np.random.rand() * 100
+            phase3 = np.random.rand() * 100
+            
             octave_noise = (
-                np.sin(xx * 0.3 + np.random.rand() * 10) * 
-                np.cos(yy * 0.3 + np.random.rand() * 10) * amplitude
+                np.sin(xx * 0.5 + phase1) * 
+                np.cos(yy * 0.5 + phase2) * amplitude * 0.5 +
+                np.sin(xx * 1.2 + phase3) * 
+                np.sin(yy * 0.8 + phase1) * amplitude * 0.3 +
+                np.cos(xx * 0.3 + phase2) * 
+                np.sin(yy * 1.5 + phase3) * amplitude * 0.2
             )
             
             noise += octave_noise
         
-        # 归一化到 [-1, 1]
         noise = (noise - noise.mean()) / (noise.std() + 1e-6)
         
         return noise
+    
+    def _upsample_grid(self, grid, target_size):
+        """
+        使用双三次插值上采样网格，消除方块感
+        """
+        from scipy.ndimage import zoom
+        
+        scale_factor = target_size / grid.shape[0]
+        
+        upsampled = zoom(grid, scale_factor, order=3)
+        
+        return upsampled
     
     def _elevation_to_color(self, elevation):
         """
@@ -232,7 +250,6 @@ class TerrainDataFetcher:
         print("\n[提示] 无法获取真实地形数据，使用模拟数据模式...")
         print("[提示] 请配置地图API密钥以获取真实地形数据\n")
         
-        # 获取地形特征
         terrain_info = self._get_terrain_type_by_location(center_lat, center_lng)
         print(f"[模拟地形] 检测到的地形类型: {terrain_info['terrain_type']}")
         print(f"[模拟地形] 基础海拔: {terrain_info['base_elevation']} 米")
@@ -241,47 +258,100 @@ class TerrainDataFetcher:
         seed = int(abs(center_lat * center_lng * 1000)) % (2**32)
         np.random.seed(seed)
         
-        grid_size = 256
-        terrain_data = np.zeros((grid_size, grid_size, 3), dtype=np.uint8)
-        
-        # 生成Perlin噪声
-        noise = self._generate_perlin_noise(grid_size, seed, scale=15.0, octaves=4)
+        high_res_size = 1024
+        low_res_size = 256
         
         base_elev = terrain_info['base_elevation']
         min_elev = terrain_info['min_elevation']
         max_elev = terrain_info['max_elevation']
         elev_range = max_elev - min_elev
         
-        # 计算每个点的海拔
-        for y in range(grid_size):
-            for x in range(grid_size):
-                # 噪声值范围约为 [-1, 1]，映射到海拔范围
+        low_res_elevation = np.zeros((low_res_size, low_res_size))
+        
+        noise = self._generate_perlin_noise(low_res_size, seed, scale=20.0, octaves=6)
+        
+        for y in range(low_res_size):
+            for x in range(low_res_size):
                 noise_val = noise[y, x]
-                
-                # 基础海拔 + 噪声 * 海拔范围的1/3
-                elevation = base_elev + noise_val * (elev_range / 3)
-                
-                # 添加一些随机变化
-                elevation += np.random.randn() * 2
-                
-                # 确保在合理范围内
+                elevation = base_elev + noise_val * (elev_range / 2.5)
+                elevation += np.random.randn() * 0.5
+                low_res_elevation[y, x] = elevation
+        
+        high_res_elevation = self._upsample_grid(low_res_elevation, high_res_size)
+        
+        terrain_data = np.zeros((high_res_size, high_res_size, 3), dtype=np.uint8)
+        
+        for y in range(high_res_size):
+            for x in range(high_res_size):
+                elevation = high_res_elevation[y, x]
                 elevation = max(min_elev - 10, min(max_elev + 50, elevation))
-                
-                # 获取对应的颜色
-                r, g, b = self._elevation_to_color(elevation)
-                
+                r, g, b = self._elevation_to_color_smooth(elevation, min_elev, max_elev)
                 terrain_data[y, x] = [r, g, b]
         
         simulated_image = Image.fromarray(terrain_data, 'RGB')
         return simulated_image
     
-    def generate_simulated_elevation(self, bounds, grid_size=50):
+    def _elevation_to_color_smooth(self, elevation, min_elev, max_elev):
+        """
+        平滑颜色插值，避免方块感
+        """
+        color_stops = [
+            (-100, (0, 0, 64)),
+            (-50, (0, 0, 100)),
+            (-20, (0, 0, 139)),
+            (-10, (0, 30, 180)),
+            (-5, (0, 60, 200)),
+            (0, (0, 100, 220)),
+            (2, (210, 180, 140)),
+            (5, (194, 178, 128)),
+            (10, (160, 200, 140)),
+            (20, (120, 180, 100)),
+            (30, (100, 160, 80)),
+            (50, (80, 140, 60)),
+            (100, (140, 120, 60)),
+            (150, (160, 110, 50)),
+            (200, (180, 100, 40)),
+            (300, (160, 80, 30)),
+            (400, (140, 70, 25)),
+            (500, (120, 100, 90)),
+            (700, (150, 130, 120)),
+            (1000, (180, 170, 160)),
+            (1500, (200, 190, 180)),
+            (2000, (220, 215, 210)),
+            (2500, (240, 235, 230)),
+            (3000, (250, 248, 245)),
+            (3500, (255, 253, 252)),
+            (5000, (255, 255, 255)),
+        ]
+        
+        elevations = np.array([c[0] for c in color_stops])
+        colors = np.array([c[1] for c in color_stops])
+        
+        if elevation <= elevations[0]:
+            return tuple(colors[0])
+        if elevation >= elevations[-1]:
+            return tuple(colors[-1])
+        
+        idx = np.searchsorted(elevations, elevation) - 1
+        
+        e0, e1 = elevations[idx], elevations[idx + 1]
+        c0, c1 = colors[idx], colors[idx + 1]
+        
+        t = (elevation - e0) / (e1 - e0 + 1e-6)
+        t = np.clip(t, 0, 1)
+        
+        r = int(c0[0] + (c1[0] - c0[0]) * t)
+        g = int(c0[1] + (c1[1] - c0[1]) * t)
+        b = int(c0[2] + (c1[2] - c0[2]) * t)
+        
+        return (r, g, b)
+    
+    def generate_simulated_elevation(self, bounds, grid_size=150):
         print("\n[提示] 使用模拟高程数据...")
         
         center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
         center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
         
-        # 获取地形特征
         terrain_info = self._get_terrain_type_by_location(center_lat, center_lng)
         print(f"[模拟高程] 地形类型: {terrain_info['terrain_type']}")
         print(f"[模拟高程] 基础海拔: {terrain_info['base_elevation']} 米")
@@ -290,30 +360,31 @@ class TerrainDataFetcher:
         seed = int(abs(center_lat * center_lng * 1000)) % (2**32)
         np.random.seed(seed)
         
-        elevation_grid = np.zeros((grid_size, grid_size))
-        
         base_elev = terrain_info['base_elevation']
         min_elev = terrain_info['min_elevation']
         max_elev = terrain_info['max_elevation']
         elev_range = max_elev - min_elev
         
-        # 生成Perlin噪声
-        noise = self._generate_perlin_noise(grid_size, seed, scale=8.0, octaves=3)
+        high_res_size = max(grid_size, 200)
+        low_res_size = grid_size
         
-        for i in range(grid_size):
-            for j in range(grid_size):
+        low_res_elevation = np.zeros((low_res_size, low_res_size))
+        
+        noise = self._generate_perlin_noise(low_res_size, seed, scale=12.0, octaves=6)
+        
+        for i in range(low_res_size):
+            for j in range(low_res_size):
                 noise_val = noise[i, j]
                 
-                # 基础海拔 + 噪声 * 海拔范围的1/2
                 elevation = base_elev + noise_val * (elev_range / 2)
                 
-                # 添加小的随机变化
                 elevation += np.random.randn() * 1
                 
-                # 确保在合理范围内
                 elevation = max(min_elev - 5, min(max_elev + 20, elevation))
                 
-                elevation_grid[i, j] = elevation
+                low_res_elevation[i, j] = elevation
+        
+        elevation_grid = self._upsample_grid(low_res_elevation, high_res_size)
         
         print(f"[模拟高程] 生成的海拔统计:")
         print(f"  最低: {elevation_grid.min():.2f} 米")
