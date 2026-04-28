@@ -1,117 +1,456 @@
 import json
+import base64
+import numpy as np
+from io import BytesIO
+from PIL import Image
 from config import Config
 from openai import OpenAI
 
 class LLMAssistant:
     def __init__(self):
-        self.api_key = Config.OPENAI_API_KEY
+        self.llm_config = Config.get_llm_config()
         self.client = None
+        self.model = self.llm_config['model']
+        self.provider = self.llm_config['provider']
         
-        if self.api_key:
-            self.client = OpenAI(api_key=self.api_key)
+        if self.llm_config['api_key'] and self.llm_config['base_url']:
+            try:
+                self.client = OpenAI(
+                    api_key=self.llm_config['api_key'],
+                    base_url=self.llm_config['base_url']
+                )
+                print(f"[LLM] 已配置模型提供商: {self.provider}")
+                print(f"[LLM] API端点: {self.llm_config['base_url']}")
+                print(f"[LLM] 模型: {self.model}")
+            except Exception as e:
+                print(f"[LLM] 初始化客户端失败: {e}")
+                self.client = None
+        elif self.llm_config['api_key']:
+            print(f"[LLM] 警告: API密钥已配置，但缺少API端点地址")
+            print(f"[LLM] 当前提供商: {self.provider}")
+            print(f"[LLM] 请确保 LLM_BASE_URL 已正确配置")
     
-    def analyze_terrain(self, elevation_data, bounds, radius_km):
-        if not self.client:
-            return self._default_terrain_analysis(elevation_data, bounds, radius_km)
-        
-        try:
-            min_elev = elevation_data.min()
-            max_elev = elevation_data.max()
-            avg_elev = elevation_data.mean()
-            
-            prompt = f"""
-            请分析以下地形数据并提供详细的地形描述：
-            
-            地理范围：
-            - 纬度范围：{bounds['min_lat']:.4f} 到 {bounds['max_lat']:.4f}
-            - 经度范围：{bounds['min_lng']:.4f} 到 {bounds['max_lng']:.4f}
-            - 搜索半径：{radius_km} 公里
-            
-            高程数据：
-            - 最低海拔：{min_elev:.2f} 米
-            - 最高海拔：{max_elev:.2f} 米
-            - 平均海拔：{avg_elev:.2f} 米
-            - 海拔差：{max_elev - min_elev:.2f} 米
-            
-            请根据以上数据，分析该地区的地形特征，包括：
-            1. 主要地形类型（平原、丘陵、山地、高原、盆地等）
-            2. 地形起伏程度
-            3. 可能的地形形成原因
-            4. 该地区的地形特点总结
-            
-            请用中文回答，保持专业且易懂。
-            """
-            
-            response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
-                messages=[
-                    {"role": "system", "content": "你是一位专业的地理学家和地形分析专家，擅长分析地形数据并提供专业的地形描述。"},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,
-                max_tokens=1000
-            )
-            
-            return response.choices[0].message.content
-            
-        except Exception as e:
-            print(f"Error in terrain analysis: {e}")
-            return self._default_terrain_analysis(elevation_data, bounds, radius_km)
-    
-    def _default_terrain_analysis(self, elevation_data, bounds, radius_km):
+    def _calculate_terrain_stats(self, elevation_data):
+        """
+        计算详细的地形统计数据
+        """
         min_elev = elevation_data.min()
         max_elev = elevation_data.max()
         avg_elev = elevation_data.mean()
-        elev_diff = max_elev - min_elev
+        median_elev = np.median(elevation_data)
+        std_elev = elevation_data.std()
+        elev_range = max_elev - min_elev
         
-        terrain_types = []
-        if min_elev < 0:
-            terrain_types.append("可能包含水域或低洼地区")
-        if avg_elev < 100:
-            terrain_types.append("平原或低地")
-        elif avg_elev < 500:
-            terrain_types.append("丘陵地带")
-        elif avg_elev < 1000:
-            terrain_types.append("山地")
-        else:
-            terrain_types.append("高原或高山地区")
+        grad_y, grad_x = np.gradient(elevation_data)
+        slope = np.sqrt(grad_x**2 + grad_y**2)
+        avg_slope = slope.mean()
+        max_slope = slope.max()
         
-        relief = "平缓" if elev_diff < 200 else "中等起伏" if elev_diff < 500 else "起伏较大"
+        terrain_type = self._classify_terrain(avg_elev, elev_range, avg_slope)
         
-        return f"""
-        地形分析结果（默认模式）：
-        
-        地理范围：
-        - 纬度范围：{bounds['min_lat']:.4f} 到 {bounds['max_lat']:.4f}
-        - 经度范围：{bounds['min_lng']:.4f} 到 {bounds['max_lng']:.4f}
-        - 搜索半径：{radius_km} 公里
-        
-        高程数据：
-        - 最低海拔：{min_elev:.2f} 米
-        - 最高海拔：{max_elev:.2f} 米
-        - 平均海拔：{avg_elev:.2f} 米
-        - 海拔差：{elev_diff:.2f} 米
-        
-        地形特征：
-        - 主要地形类型：{', '.join(terrain_types)}
-        - 地形起伏程度：{relief}
-        - 建议：配置OpenAI API密钥以获取更详细的AI分析结果
-        
-        提示：请在.env文件中设置OPENAI_API_KEY以启用AI辅助分析功能。
+        return {
+            'min_elev': min_elev,
+            'max_elev': max_elev,
+            'avg_elev': avg_elev,
+            'median_elev': median_elev,
+            'std_elev': std_elev,
+            'elev_range': elev_range,
+            'avg_slope': avg_slope,
+            'max_slope': max_slope,
+            'terrain_type': terrain_type
+        }
+    
+    def _classify_terrain(self, avg_elev, elev_range, avg_slope):
         """
+        根据海拔数据分类地形类型
+        """
+        if avg_elev < 0:
+            return '水域'
+        elif avg_elev < 20:
+            if elev_range < 10:
+                return '冲积平原/三角洲'
+            else:
+                return '低海拔平原'
+        elif avg_elev < 50:
+            return '平原'
+        elif avg_elev < 100:
+            if elev_range < 50:
+                return '高平原'
+            else:
+                return '起伏平原'
+        elif avg_elev < 200:
+            if avg_slope < 2:
+                return '台地'
+            else:
+                return '低丘陵'
+        elif avg_elev < 500:
+            if elev_range < 100:
+                return '丘陵台地'
+            else:
+                return '丘陵'
+        elif avg_elev < 1000:
+            return '低山'
+        elif avg_elev < 2000:
+            return '中山'
+        elif avg_elev < 3500:
+            return '高山'
+        else:
+            if avg_elev > 4000:
+                return '极高山/雪峰'
+            else:
+                return '高山/高原'
+    
+    def _get_location_info(self, lat, lng):
+        """
+        根据经纬度获取地理位置信息
+        """
+        region_info = {
+            'region': '',
+            'climate': '',
+            'typical_terrain': '',
+            'geological_context': ''
+        }
+        
+        if 30.5 <= lat <= 32.0 and 120.5 <= lng <= 122.5:
+            region_info.update({
+                'region': '长江三角洲',
+                'climate': '亚热带季风气候',
+                'typical_terrain': '冲积平原、三角洲',
+                'geological_context': '长江入海口冲积平原，地势低平，平均海拔约4米'
+            })
+        elif 38.5 <= lat <= 41.0 and 115.5 <= lng <= 117.5:
+            region_info.update({
+                'region': '华北平原（北京地区）',
+                'climate': '温带季风气候',
+                'typical_terrain': '冲积平原',
+                'geological_context': '海河冲积平原，海拔20-60米'
+            })
+        elif 22.0 <= lat <= 23.5 and 112.8 <= lng <= 114.5:
+            region_info.update({
+                'region': '珠江三角洲',
+                'climate': '亚热带季风气候',
+                'typical_terrain': '三角洲平原',
+                'geological_context': '珠江入海口冲积平原，平均海拔约10米'
+            })
+        elif 29.0 <= lat <= 31.5 and 103.0 <= lng <= 106.5:
+            region_info.update({
+                'region': '四川盆地（成都地区）',
+                'climate': '亚热带季风气候',
+                'typical_terrain': '盆地、丘陵',
+                'geological_context': '四川盆地西部，海拔约500米'
+            })
+        elif 33.0 <= lat <= 38.0 and 107.0 <= lng <= 113.0:
+            region_info.update({
+                'region': '黄土高原（西安地区）',
+                'climate': '温带季风气候',
+                'typical_terrain': '高原、沟壑',
+                'geological_context': '黄土高原南部，海拔400-800米'
+            })
+        elif 29.0 <= lat <= 36.0 and 85.0 <= lng <= 103.0:
+            region_info.update({
+                'region': '青藏高原',
+                'climate': '高原山地气候',
+                'typical_terrain': '高原、高山',
+                'geological_context': '世界屋脊，平均海拔4000米以上'
+            })
+        else:
+            if lng < 105:
+                region_info.update({
+                    'region': '中国西部地区',
+                    'climate': '温带大陆性/高原山地气候',
+                    'typical_terrain': '高原、山地',
+                    'geological_context': '地势较高，多山地高原'
+                })
+            elif lng < 115:
+                region_info.update({
+                    'region': '中国中部地区',
+                    'climate': '亚热带/温带季风气候',
+                    'typical_terrain': '丘陵、低山',
+                    'geological_context': '地势起伏，多丘陵低山'
+                })
+            else:
+                region_info.update({
+                    'region': '中国东部沿海地区',
+                    'climate': '亚热带/温带季风气候',
+                    'typical_terrain': '平原、丘陵',
+                    'geological_context': '地势低平，多冲积平原'
+                })
+        
+        return region_info
+    
+    def analyze_terrain(self, elevation_data, bounds, radius_km):
+        """
+        地形分析主函数
+        """
+        stats = self._calculate_terrain_stats(elevation_data)
+        
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        location_info = self._get_location_info(center_lat, center_lng)
+        
+        if not self.client:
+            return self._generate_enhanced_default_analysis(stats, location_info, bounds, radius_km)
+        
+        try:
+            return self._generate_ai_analysis(stats, location_info, bounds, radius_km)
+        except Exception as e:
+            print(f"AI地形分析失败: {e}")
+            return self._generate_enhanced_default_analysis(stats, location_info, bounds, radius_km)
+    
+    def _generate_enhanced_default_analysis(self, stats, location_info, bounds, radius_km):
+        """
+        生成增强型默认分析（不依赖AI）
+        """
+        analysis = f"""
+{'='*60}
+                    地形分析报告
+{'='*60}
+
+【基本信息】
+中心坐标: {((bounds['min_lat']+bounds['max_lat'])/2):.4f}°N, {((bounds['min_lng']+bounds['max_lng'])/2):.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+气候类型: {location_info['climate']}
+
+【高程统计】
+最低海拔: {stats['min_elev']:.2f} 米
+最高海拔: {stats['max_elev']:.2f} 米
+平均海拔: {stats['avg_elev']:.2f} 米
+中位数海拔: {stats['median_elev']:.2f} 米
+海拔标准差: {stats['std_elev']:.2f} 米
+海拔差: {stats['elev_range']:.2f} 米
+
+【地形分类】
+地形类型: {stats['terrain_type']}
+平均坡度: {stats['avg_slope']:.4f}
+最大坡度: {stats['max_slope']:.4f}
+
+【地形特征分析】
+"""
+        
+        if stats['avg_elev'] < 0:
+            analysis += """
+• 该区域为水域（海拔为负值）
+• 可能是湖泊、河流或海洋区域
+"""
+        elif stats['avg_elev'] < 20:
+            analysis += f"""
+• 该区域为典型的{stats['terrain_type']}
+• 平均海拔仅{stats['avg_elev']:.1f}米，地势极低平
+• 海拔差仅{stats['elev_range']:.1f}米，地形非常平坦
+• 地质背景: {location_info['geological_context']}
+"""
+            if stats['elev_range'] < 10:
+                analysis += "• 属于典型的冲积平原地形，可能位于河流入海口附近\n"
+        
+        elif stats['avg_elev'] < 100:
+            analysis += f"""
+• 该区域为{stats['terrain_type']}
+• 平均海拔{stats['avg_elev']:.1f}米
+• 海拔差{stats['elev_range']:.1f}米，地形较为平坦
+• 地质背景: {location_info['geological_context']}
+"""
+        
+        elif stats['avg_elev'] < 500:
+            analysis += f"""
+• 该区域为{stats['terrain_type']}
+• 平均海拔{stats['avg_elev']:.1f}米
+• 海拔差{stats['elev_range']:.1f}米
+• 地形有一定起伏，属于丘陵地带
+"""
+        
+        elif stats['avg_elev'] < 1000:
+            analysis += f"""
+• 该区域为{stats['terrain_type']}
+• 平均海拔{stats['avg_elev']:.1f}米
+• 海拔差{stats['elev_range']:.1f}米
+• 属于低山地带，地形起伏较为明显
+"""
+        
+        else:
+            analysis += f"""
+• 该区域为{stats['terrain_type']}
+• 平均海拔{stats['avg_elev']:.1f}米
+• 海拔差{stats['elev_range']:.1f}米
+• 属于高山/高原地带，地势较高
+"""
+        
+        if stats['elev_range'] < 20:
+            relief_desc = "地形极其平坦"
+        elif stats['elev_range'] < 50:
+            relief_desc = "地形较为平坦"
+        elif stats['elev_range'] < 100:
+            relief_desc = "地形有轻微起伏"
+        elif stats['elev_range'] < 200:
+            relief_desc = "地形起伏明显"
+        else:
+            relief_desc = "地形起伏较大"
+        
+        analysis += f"""
+• 地形起伏程度: {relief_desc}
+
+【地理背景】
+典型地形: {location_info['typical_terrain']}
+地质概述: {location_info['geological_context']}
+
+{'='*60}
+【说明】
+此分析基于地形数据自动生成。
+配置LLM API密钥可获得更专业的AI智能分析。
+当前支持的模型提供商: OpenAI, DeepSeek, 智谱AI, 通义千问, Moonshot, 硅基流动等
+{'='*60}
+"""
+        
+        return analysis
+    
+    def _generate_ai_analysis(self, stats, location_info, bounds, radius_km):
+        """
+        生成AI增强的地形分析
+        """
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        prompt = f"""
+你是一位专业的地理学家和地形分析专家。请根据以下详细数据，对该地区进行全面的地形分析。
+
+【地理位置】
+- 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+- 纬度范围: {bounds['min_lat']:.4f}° 到 {bounds['max_lat']:.4f}°
+- 经度范围: {bounds['min_lng']:.4f}° 到 {bounds['max_lng']:.4f}°
+- 搜索半径: {radius_km} 公里
+- 区域: {location_info['region']}
+- 气候: {location_info['climate']}
+- 地质背景: {location_info['geological_context']}
+
+【高程统计数据】
+- 最低海拔: {stats['min_elev']:.2f} 米
+- 最高海拔: {stats['max_elev']:.2f} 米
+- 平均海拔: {stats['avg_elev']:.2f} 米
+- 中位数海拔: {stats['median_elev']:.2f} 米
+- 海拔标准差: {stats['std_elev']:.2f} 米
+- 海拔差: {stats['elev_range']:.2f} 米
+- 平均坡度: {stats['avg_slope']:.4f}
+- 最大坡度: {stats['max_slope']:.4f}
+- 地形类型: {stats['terrain_type']}
+
+请提供以下方面的详细分析：
+
+1. 【地形类型判定】
+   - 根据海拔数据，判断主要地形类型
+   - 分析该地形的典型特征
+
+2. 【地形起伏分析】
+   - 分析地形的起伏程度
+   - 判断是否存在明显的地势变化
+   - 可能的地形结构（如是否有山丘、洼地等）
+
+3. 【地质成因推测】
+   - 根据地理位置和地形特征
+   - 推测可能的地质形成原因
+   - 该区域的地质历史背景
+
+4. 【气候与环境关联】
+   - 分析地形与气候的相互影响
+   - 可能的水文特征
+   - 植被分布推测
+
+5. 【人文地理影响】
+   - 地形对人类活动的影响
+   - 适合的土地利用类型
+   - 可能的农业发展条件
+
+请用中文回答，要求：
+- 专业但易懂
+- 结构清晰，分点论述
+- 结合具体数据进行分析
+- 总字数控制在800-1200字
+"""
+        
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "system", 
+                        "content": "你是一位资深的地理学家和地形分析专家，拥有丰富的地形研究经验。你擅长根据地形数据分析区域地理特征、地质成因和环境影响。你的分析需要专业、准确、深入浅出。"
+                    },
+                    {
+                        "role": "user", 
+                        "content": prompt
+                    }
+                ],
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            ai_analysis = response.choices[0].message.content
+            
+            full_analysis = f"""
+{'='*60}
+                    地形分析报告（AI智能分析）
+{'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+API端点: {self.llm_config['base_url']}
+
+【基本信息】
+中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+气候类型: {location_info['climate']}
+
+【高程统计摘要】
+最低: {stats['min_elev']:.1f}m | 最高: {stats['max_elev']:.1f}m | 平均: {stats['avg_elev']:.1f}m
+海拔差: {stats['elev_range']:.1f}m | 地形类型: {stats['terrain_type']}
+
+{'='*60}
+                    AI分析结果
+{'='*60}
+
+{ai_analysis}
+
+{'='*60}
+【数据来源说明】
+本报告基于地形高程数据生成，AI分析提供专业解读。
+配置真实地图API密钥可获得更准确的分析结果。
+{'='*60}
+"""
+            
+            return full_analysis
+            
+        except Exception as e:
+            print(f"AI分析请求失败: {e}")
+            return self._generate_enhanced_default_analysis(stats, location_info, bounds, radius_km)
     
     def query_geographic_info(self, question, context=None):
         if not self.client:
-            return "抱歉，需要配置OpenAI API密钥才能使用地理信息查询功能。请在.env文件中设置OPENAI_API_KEY。"
+            return self._default_geographic_query(question, context)
         
         try:
-            system_prompt = "你是一位专业的地理学家和地图专家，能够回答关于地理、地形、气候等方面的问题。请用中文回答用户的问题。"
+            system_prompt = """你是一位资深的地理学家和地图专家，精通地形学、气候学、地质学和人文地理。
+
+你的专业领域包括：
+1. 地形分析与地貌成因
+2. 气候与地形的相互影响
+3. 地质构造与地形形成
+4. 人文地理与土地利用
+5. 水资源与水文地理
+
+请用中文回答用户的问题，要求：
+- 专业准确，引用相关地理知识
+- 深入浅出，易于理解
+- 如果问题涉及具体数据，请给出合理的估算或参考值
+- 如果不确定，请明确说明，并提供相关的查询建议
+"""
             
             if context:
-                system_prompt += f"\n\n以下是相关上下文信息：\n{context}"
+                system_prompt += f"\n\n以下是相关上下文信息（当前分析的地形区域）：\n{context}\n"
             
             response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model=self.model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": question}
@@ -123,49 +462,895 @@ class LLMAssistant:
             return response.choices[0].message.content
             
         except Exception as e:
-            return f"查询过程中出现错误：{str(e)}"
+            return self._default_geographic_query(question, context)
+    
+    def _default_geographic_query(self, question, context=None):
+        """
+        默认地理查询（不依赖AI）
+        """
+        common_answers = {
+            '地形': '地形是指地球表面的形态特征，包括平原、丘陵、山地、高原、盆地等基本类型。',
+            '海拔': '海拔是指地面某个地点高出海平面的垂直距离。中国平均海拔约1840米，但东部平原地区海拔多在200米以下。',
+            '平原': '平原是海拔较低、地面平坦或起伏较小的地区，海拔一般在200米以下。中国的三大平原是东北平原、华北平原和长江中下游平原。',
+            '丘陵': '丘陵是海拔在200-500米之间、相对高度不超过200米的起伏地形。中国东南地区丘陵分布广泛。',
+            '山地': '山地是海拔在500米以上、相对高度大于200米的隆起地形。中国是一个多山的国家，山地面积约占全国总面积的1/3。',
+            '高原': '高原是海拔较高（一般在1000米以上）、面积较大、顶面起伏较小的地形。中国的青藏高原是世界上海拔最高的高原。',
+            '盆地': '盆地是四周高、中间低的地形。中国的四大盆地是塔里木盆地、准噶尔盆地、柴达木盆地和四川盆地。',
+            '坡度': '坡度是地面倾斜的程度，通常用百分比或度数表示。坡度对农业、交通和建筑都有重要影响。',
+            '冲积平原': '冲积平原是由河流沉积作用形成的平原地形。长江三角洲、珠江三角洲都是典型的冲积平原。',
+            '三角洲': '三角洲是河流入海口处形成的三角形沉积地形，通常土壤肥沃，是重要的农业区。',
+        }
+        
+        question_lower = question.lower()
+        
+        for key, answer in common_answers.items():
+            if key in question_lower:
+                return f"""
+【地理知识解答】
+
+{answer}
+
+【说明】
+这是预设的地理知识解答。
+配置LLM API密钥可获得更智能、更个性化的回答。
+
+当前支持的模型提供商：
+- OpenAI (GPT系列)
+- DeepSeek (深度求索)
+- 智谱AI (GLM系列)
+- 通义千问 (阿里云)
+- Moonshot (月之暗面)
+- 硅基流动 (SiliconFlow)
+- 以及所有兼容OpenAI API格式的服务商
+
+如果您有其他问题，可以询问：
+- 地形类型的区别
+- 不同地形的形成原因
+- 地形与气候的关系
+- 地形对人类活动的影响
+"""
+        
+        return f"""
+【地理问答】
+
+抱歉，我暂时无法回答这个问题。
+
+配置LLM API密钥后，我可以：
+1. 回答各类地理问题
+2. 分析地形特征和成因
+3. 提供专业的地理知识解答
+
+支持的模型提供商：
+- OpenAI (GPT-3.5, GPT-4, GPT-4o)
+- DeepSeek (deepseek-chat, deepseek-reasoner)
+- 智谱AI (glm-4, glm-3-turbo)
+- 通义千问 (qwen-plus, qwen-max)
+- Moonshot (moonshot-v1系列)
+- 硅基流动 (多种开源模型)
+- 以及其他兼容OpenAI API格式的服务商
+
+常见问题示例：
+- "这个地区的地形特点是什么？"
+- "平原和高原有什么区别？"
+- "地形是如何形成的？"
+- "地形对气候有什么影响？"
+"""
     
     def suggest_map_improvements(self, current_map_features, user_requirements=None):
         if not self.client:
-            return "需要配置OpenAI API密钥才能获取地图改进建议。请在.env文件中设置OPENAI_API_KEY。"
+            return self._default_map_suggestions()
         
         try:
             prompt = f"""
-            请根据以下地图特征，提供改进建议：
-            
-            当前地图特征：
-            {json.dumps(current_map_features, ensure_ascii=False, indent=2)}
-            
-            """
+请根据以下地图特征，提供专业的改进建议：
+
+当前地图特征：
+{json.dumps(current_map_features, ensure_ascii=False, indent=2)}
+
+"""
             
             if user_requirements:
                 prompt += f"""
-                用户需求：
-                {user_requirements}
-                
-                """
+用户特殊需求：
+{user_requirements}
+"""
             
             prompt += """
-            请提供以下方面的建议：
-            1. 颜色方案优化建议
-            2. 数据展示方式改进
-            3. 交互元素建议
-            4. 其他可能的增强功能
-            
-            请用中文回答。
-            """
+请提供以下方面的建议：
+
+1. 【颜色方案优化】
+   - 当前颜色是否合适
+   - 建议的改进方案
+   - 专业地图的配色原则
+
+2. 【数据展示方式】
+   - 等高线的密度和样式
+   - 晕渲效果的优化
+   - 图例和标注的改进
+
+3. 【交互体验】
+   - 缩放功能的建议
+   - 比例尺和坐标显示
+   - 信息查询功能
+
+4. 【整体风格】
+   - 与主流地图（百度、高德）的对比
+   - 专业地图的设计原则
+   - 视觉效果的提升建议
+
+请用中文回答，要求：
+- 专业具体，可操作性强
+- 结合实际地图设计经验
+- 分点论述，结构清晰
+"""
             
             response = self.client.chat.completions.create(
-                model="gpt-3.5-turbo",
+                model=self.model,
                 messages=[
-                    {"role": "system", "content": "你是一位专业的地图设计专家和UI/UX设计师，擅长提供地图可视化的改进建议。"},
-                    {"role": "user", "content": prompt}
+                    {
+                        "role": "system",
+                        "content": "你是一位资深的地图设计师和GIS专家，精通专业地图的设计原则和最佳实践。你熟悉百度地图、高德地图、Google Maps等主流地图的设计风格。"
+                    },
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
                 ],
                 temperature=0.7,
-                max_tokens=1000
+                max_tokens=1200
             )
             
             return response.choices[0].message.content
             
         except Exception as e:
-            return f"生成建议过程中出现错误：{str(e)}"
+            return self._default_map_suggestions()
+    
+    def _default_map_suggestions(self):
+        """
+        默认地图改进建议
+        """
+        return f"""
+【地图改进建议】
+
+一、颜色方案优化
+1. 建议使用更自然的过渡色
+2. 水域和陆地的颜色对比度可以加强
+3. 考虑添加渐变色表示海拔变化
+
+二、数据展示方式
+1. 等高线间距可以根据地形起伏动态调整
+2. 晕渲效果可以增强立体感
+3. 建议添加指北针和坐标系
+
+三、交互功能
+1. 缩放时保持清晰度
+2. 鼠标悬停显示海拔信息
+3. 支持图层切换（地形/卫星/标准）
+
+四、专业建议
+配置LLM API密钥可获得：
+- 详细的专业地图设计建议
+- 与主流地图的对比分析
+- 个性化的优化方案
+
+当前支持的模型提供商：
+- OpenAI, DeepSeek, 智谱AI, 通义千问, Moonshot, 硅基流动等
+"""
+
+    def _image_to_base64(self, image):
+        """
+        将PIL图像转换为base64编码
+        """
+        if isinstance(image, str):
+            with open(image, "rb") as f:
+                return base64.b64encode(f.read()).decode('utf-8')
+        elif isinstance(image, Image.Image):
+            buffered = BytesIO()
+            image.save(buffered, format="PNG")
+            return base64.b64encode(buffered.getvalue()).decode('utf-8')
+        elif isinstance(image, bytes):
+            return base64.b64encode(image).decode('utf-8')
+        return None
+
+    def analyze_terrain_image(self, image, question=None, context=None):
+        """
+        多模态地形图像分析
+        支持输入图像，让模型分析地形特征
+        """
+        if not self.client:
+            return self._default_image_analysis(question, context)
+        
+        try:
+            base64_image = self._image_to_base64(image)
+            if not base64_image:
+                return self._default_image_analysis(question, context)
+            
+            system_prompt = """你是一位资深的地理学家和地形分析专家，精通通过地形图像分析区域地理特征。
+
+你的专业能力包括：
+1. 从地形图像中识别地形类型（平原、丘陵、山地、高原、盆地等）
+2. 分析地形起伏程度和坡度特征
+3. 识别水系、植被分布等地理特征
+4. 评估地形对人类活动的影响（如无人机起降、建筑选址等）
+5. 结合上下文信息提供专业建议
+
+请用中文回答，要求：
+- 专业准确，结合图像特征进行分析
+- 深入浅出，易于理解
+- 提供具体的建议和评估
+"""
+            
+            user_content = []
+            
+            if context:
+                user_content.append({
+                    "type": "text",
+                    "text": f"以下是相关上下文信息：\n{context}\n"
+                })
+            
+            user_content.append({
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:image/png;base64,{base64_image}"
+                }
+            })
+            
+            if question:
+                user_content.append({
+                    "type": "text",
+                    "text": f"\n请分析这张地形图像并回答以下问题：{question}"
+                })
+            else:
+                user_content.append({
+                    "type": "text",
+                    "text": "\n请详细分析这张地形图像，包括：地形类型、地形特征、可能的地理区域、地形对人类活动的影响等。"
+                })
+            
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content}
+            ]
+            
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            return response.choices[0].message.content
+            
+        except Exception as e:
+            print(f"多模态图像分析失败: {e}")
+            return self._default_image_analysis(question, context)
+
+    def _default_image_analysis(self, question=None, context=None):
+        """
+        默认图像分析（不依赖AI）
+        """
+        base_response = """
+【地形图像分析】
+
+配置支持多模态的LLM API密钥后，我可以：
+1. 分析地形图像中的地形类型和特征
+2. 识别水系、植被分布等地理特征
+3. 评估地形对无人机起降、建筑选址等的适用性
+4. 结合上下文提供专业的地理建议
+
+支持的多模态模型：
+- OpenAI GPT-4o / GPT-4 Turbo
+- 智谱AI GLM-4V
+- 通义千问 VL系列
+- 以及其他支持视觉输入的模型
+"""
+        
+        if question:
+            return f"""{base_response}
+
+您的问题：{question}
+
+配置LLM API密钥后，我将为您提供详细的分析回答。
+"""
+        return base_response
+
+    def analyze_drone_landing_sites(self, elevation_data, bounds, radius_km, terrain_image=None):
+        """
+        专业分析：无人机起降点评估
+        根据地形数据分析适合无人机起降的区域
+        """
+        stats = self._calculate_terrain_stats(elevation_data)
+        
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        location_info = self._get_location_info(center_lat, center_lng)
+        
+        landing_analysis = self._evaluate_landing_suitability(stats, location_info, bounds, radius_km)
+        
+        if not self.client:
+            return landing_analysis
+        
+        try:
+            return self._ai_drone_analysis(stats, location_info, bounds, radius_km, landing_analysis, terrain_image)
+        except Exception as e:
+            print(f"AI无人机分析失败: {e}")
+            return landing_analysis
+
+    def _evaluate_landing_suitability(self, stats, location_info, bounds, radius_km):
+        """
+        评估无人机起降适用性（规则引擎）
+        """
+        avg_slope = stats['avg_slope']
+        max_slope = stats['max_slope']
+        elev_range = stats['elev_range']
+        avg_elev = stats['avg_elev']
+        terrain_type = stats['terrain_type']
+        
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        suitability_score = 100
+        issues = []
+        recommendations = []
+        
+        if avg_slope > 0.5:
+            suitability_score -= 20
+            issues.append(f"平均坡度较大（{avg_slope:.2f}），可能影响起降稳定性")
+        if avg_slope > 1.0:
+            suitability_score -= 30
+            issues.append(f"平均坡度过大（{avg_slope:.2f}），不适合固定翼无人机起降")
+        
+        if max_slope > 2.0:
+            suitability_score -= 15
+            issues.append(f"最大坡度较大（{max_slope:.2f}），需注意地形起伏")
+        
+        if elev_range > 100:
+            suitability_score -= 10
+            issues.append(f"海拔差较大（{elev_range:.1f}米），区域内地形起伏明显")
+        
+        if avg_elev > 3000:
+            suitability_score -= 25
+            issues.append(f"高海拔地区（{avg_elev:.0f}米），空气稀薄，无人机续航和升力会受影响")
+            recommendations.append("建议使用高海拔专用无人机，注意飞行性能下降")
+        elif avg_elev > 1500:
+            suitability_score -= 10
+            issues.append(f"中高海拔地区（{avg_elev:.0f}米），需注意空气密度对飞行的影响")
+        
+        terrain_issues = {
+            '水域': ("该区域为水域，不适合无人机起降", -100),
+            '山地': ("山地地形，地形起伏大，寻找平坦起降点", -40),
+            '低山': ("低山地形，存在一定坡度", -20),
+            '丘陵': ("丘陵地形，地形有起伏", -15),
+            '高原': ("高原地形，注意高海拔影响", -15),
+            '极高山/雪峰': ("极高山/雪峰地区，不适合无人机操作", -80),
+        }
+        
+        if terrain_type in terrain_issues:
+            issue_text, penalty = terrain_issues[terrain_type]
+            suitability_score += penalty
+            issues.append(issue_text)
+        
+        if '平原' in terrain_type or '三角洲' in terrain_type:
+            recommendations.append("平原/三角洲地形，通常适合无人机起降")
+            recommendations.append("建议选择视野开阔、无障碍物的区域")
+        elif '丘陵' in terrain_type:
+            recommendations.append("丘陵地区，建议寻找山顶或鞍部等相对平坦区域")
+            recommendations.append("注意避开山谷和陡峭斜坡")
+        elif '山地' in terrain_type or '山' in terrain_type:
+            recommendations.append("山地地区操作需谨慎")
+            recommendations.append("建议在开阔的山脊或平缓区域起降")
+            recommendations.append("注意山谷风对飞行的影响")
+        
+        recommendations.extend([
+            "起降前需进行现场勘察，确认地面平整度",
+            "检查周围是否有高压线、建筑物等障碍物",
+            "确认风速和气象条件适合飞行",
+            "遵守当地无人机飞行管理规定"
+        ])
+        
+        if suitability_score >= 80:
+            suitability_level = "非常适合"
+        elif suitability_score >= 60:
+            suitability_level = "比较适合"
+        elif suitability_score >= 40:
+            suitability_level = "一般"
+        elif suitability_score >= 20:
+            suitability_level = "不太适合"
+        else:
+            suitability_level = "不适合"
+        
+        analysis = f"""
+{'='*60}
+                无人机起降点评估报告
+{'='*60}
+
+【基本信息】
+中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+地形类型: {terrain_type}
+
+【地形统计】
+平均海拔: {avg_elev:.1f} 米
+海拔范围: {stats['min_elev']:.1f}m ~ {stats['max_elev']:.1f}m
+海拔差: {elev_range:.1f} 米
+平均坡度: {avg_slope:.4f}
+最大坡度: {max_slope:.4f}
+
+【适用性评估】
+综合评分: {max(0, min(100, int(suitability_score)))} 分
+评估等级: {suitability_level}
+
+【潜在问题】
+"""
+        
+        if issues:
+            for i, issue in enumerate(issues, 1):
+                analysis += f"{i}. {issue}\n"
+        else:
+            analysis += "未发现明显问题，地形条件良好。\n"
+        
+        analysis += f"""
+【建议事项】
+"""
+        for i, rec in enumerate(recommendations, 1):
+            analysis += f"{i}. {rec}\n"
+        
+        stats['suitability_score'] = max(0, min(100, int(suitability_score)))
+        
+        analysis += f"""
+{'='*60}
+【说明】
+此评估基于地形数据自动生成。
+配置LLM API密钥可获得更详细的AI智能分析。
+{'='*60}
+"""
+        
+        return analysis
+
+    def _ai_drone_analysis(self, stats, location_info, bounds, radius_km, base_analysis, terrain_image=None):
+        """
+        AI增强的无人机起降分析
+        """
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        prompt = f"""
+你是一位无人机飞行专家和地形分析顾问。请根据以下数据，对该地区的无人机起降适用性进行专业分析。
+
+【地理位置】
+- 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+- 纬度范围: {bounds['min_lat']:.4f}° 到 {bounds['max_lat']:.4f}°
+- 经度范围: {bounds['min_lng']:.4f}° 到 {bounds['max_lng']:.4f}°
+- 搜索半径: {radius_km} 公里
+- 区域: {location_info['region']}
+- 气候: {location_info['climate']}
+- 地质背景: {location_info['geological_context']}
+
+【地形数据】
+- 最低海拔: {stats['min_elev']:.2f} 米
+- 最高海拔: {stats['max_elev']:.2f} 米
+- 平均海拔: {stats['avg_elev']:.2f} 米
+- 海拔差: {stats['elev_range']:.2f} 米
+- 平均坡度: {stats['avg_slope']:.4f}
+- 最大坡度: {stats['max_slope']:.4f}
+- 地形类型: {stats['terrain_type']}
+
+请提供以下方面的专业分析：
+
+1. 【总体适用性评估】
+   - 该地区整体是否适合无人机起降？
+   - 适合哪些类型的无人机（多旋翼/固定翼/垂直起降）？
+   - 给出1-100的适用性评分
+
+2. 【最佳起降区域分析】
+   - 根据地形特征，哪些区域最适合起降？
+   - 需要避开哪些区域？
+   - 具体的地形特征要求（坡度、平整度、视野等）
+
+3. 【风险因素】
+   - 地形相关的飞行风险有哪些？
+   - 高海拔影响评估（如适用）
+   - 可能的气象影响（结合地形）
+
+4. 【操作建议】
+   - 起降前的准备工作
+   - 飞行中的注意事项
+   - 应急预案建议
+
+5. 【法规提示】
+   - 无人机飞行的一般法规要求
+   - 特殊区域（如靠近机场、人口密集区）的注意事项
+
+请用中文回答，要求：
+- 专业但实用
+- 结合具体数据进行分析
+- 提供可操作的建议
+- 总字数控制在800-1200字
+"""
+        
+        try:
+            messages = [
+                {
+                    "role": "system",
+                    "content": "你是一位资深的无人机飞行专家、地形分析师和安全顾问。你精通不同类型无人机的飞行特性、地形对飞行的影响，以及无人机操作的最佳实践和安全规范。你的建议需要专业、实用、可操作。"
+                },
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ]
+            
+            if terrain_image:
+                base64_image = self._image_to_base64(terrain_image)
+                if base64_image:
+                    messages[1]['content'] = [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/png;base64,{base64_image}"
+                            }
+                        }
+                    ]
+            
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            ai_analysis = response.choices[0].message.content
+            
+            full_analysis = f"""
+{'='*60}
+            无人机起降点评估报告（AI智能分析）
+{'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+
+【基本信息】
+中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+地形类型: {stats['terrain_type']}
+
+{'='*60}
+                    AI分析结果
+{'='*60}
+
+{ai_analysis}
+
+{'='*60}
+【基础评估摘要】
+综合评分: {max(0, min(100, int(stats.get('suitability_score', 50))))} 分
+平均海拔: {stats['avg_elev']:.1f}m | 海拔差: {stats['elev_range']:.1f}m
+平均坡度: {stats['avg_slope']:.4f}
+
+【数据来源说明】
+本报告基于地形高程数据生成，AI分析提供专业解读。
+配置多模态模型可获得更准确的图像分析结果。
+{'='*60}
+"""
+            
+            return full_analysis
+            
+        except Exception as e:
+            print(f"AI无人机分析请求失败: {e}")
+            return base_analysis
+
+    def analyze_construction_suitability(self, elevation_data, bounds, radius_km, construction_type='general'):
+        """
+        专业分析：建筑选址评估
+        """
+        stats = self._calculate_terrain_stats(elevation_data)
+        
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        location_info = self._get_location_info(center_lat, center_lng)
+        
+        construction_types = {
+            'general': '一般建筑',
+            'residential': '住宅建筑',
+            'commercial': '商业建筑',
+            'industrial': '工业建筑',
+            'infrastructure': '基础设施',
+            'agricultural': '农业设施'
+        }
+        
+        base_analysis = self._evaluate_construction_suitability(
+            stats, location_info, bounds, radius_km, 
+            construction_types.get(construction_type, '一般建筑')
+        )
+        
+        if not self.client:
+            return base_analysis
+        
+        try:
+            return self._ai_construction_analysis(
+                stats, location_info, bounds, radius_km, 
+                construction_types.get(construction_type, '一般建筑'),
+                base_analysis
+            )
+        except Exception as e:
+            print(f"AI建筑选址分析失败: {e}")
+            return base_analysis
+
+    def _evaluate_construction_suitability(self, stats, location_info, bounds, radius_km, construction_type):
+        """
+        评估建筑选址适用性（规则引擎）
+        """
+        avg_slope = stats['avg_slope']
+        elev_range = stats['elev_range']
+        avg_elev = stats['avg_elev']
+        terrain_type = stats['terrain_type']
+        
+        suitability_score = 100
+        issues = []
+        recommendations = []
+        
+        slope_thresholds = {
+            'residential': (0.3, 0.5),
+            'commercial': (0.2, 0.4),
+            'industrial': (0.2, 0.3),
+            'infrastructure': (0.4, 0.6),
+            'agricultural': (0.5, 1.0),
+            'general': (0.4, 0.7)
+        }
+        
+        low_slope, high_slope = slope_thresholds.get(construction_type, slope_thresholds['general'])
+        
+        if avg_slope > low_slope:
+            suitability_score -= 15
+            issues.append(f"平均坡度（{avg_slope:.2f}）可能增加{construction_type}建设成本")
+        if avg_slope > high_slope:
+            suitability_score -= 30
+            issues.append(f"平均坡度过大（{avg_slope:.2f}），{construction_type}建设难度显著增加")
+        
+        if elev_range > 50:
+            suitability_score -= 10
+            issues.append(f"区域内海拔差较大（{elev_range:.1f}米），场地平整工程量大")
+        
+        if avg_elev > 2000:
+            suitability_score -= 20
+            issues.append(f"高海拔地区（{avg_elev:.0f}米），建筑材料和人工成本较高")
+            recommendations.append("高海拔地区建设需考虑材料性能和施工条件")
+        elif avg_elev > 1000:
+            suitability_score -= 10
+            issues.append(f"中高海拔地区（{avg_elev:.0f}米），需注意气候影响")
+        
+        terrain_constraints = {
+            '水域': ("水域区域，不适合建筑", -100),
+            '极高山/雪峰': ("极高山/雪峰地区，不适合建筑", -100),
+            '山地': ("山地地形，建筑成本高", -40),
+            '低山': ("低山地形，存在地形限制", -20),
+            '高原': ("高原地形，高海拔影响", -15),
+        }
+        
+        if terrain_type in terrain_constraints:
+            issue_text, penalty = terrain_constraints[terrain_type]
+            suitability_score += penalty
+            issues.append(issue_text)
+        
+        if '平原' in terrain_type or '三角洲' in terrain_type:
+            recommendations.append("平原/三角洲地形，通常适合各类建筑")
+            recommendations.append("注意地基承载力和地下水位")
+        
+        recommendations.extend([
+            "建议进行详细的地质勘察",
+            "评估地基承载力和稳定性",
+            "考虑防洪、排水等市政要求",
+            "遵守当地建筑规范和规划要求"
+        ])
+        
+        if suitability_score >= 80:
+            suitability_level = "非常适合"
+        elif suitability_score >= 60:
+            suitability_level = "比较适合"
+        elif suitability_score >= 40:
+            suitability_level = "一般"
+        elif suitability_score >= 20:
+            suitability_level = "不太适合"
+        else:
+            suitability_level = "不适合"
+        
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        analysis = f"""
+{'='*60}
+                建筑选址评估报告
+{'='*60}
+
+【基本信息】
+建筑类型: {construction_type}
+中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+地形类型: {terrain_type}
+
+【地形统计】
+平均海拔: {avg_elev:.1f} 米
+海拔范围: {stats['min_elev']:.1f}m ~ {stats['max_elev']:.1f}m
+海拔差: {elev_range:.1f} 米
+平均坡度: {avg_slope:.4f}
+
+【适用性评估】
+综合评分: {max(0, min(100, int(suitability_score)))} 分
+评估等级: {suitability_level}
+
+【潜在问题】
+"""
+        
+        if issues:
+            for i, issue in enumerate(issues, 1):
+                analysis += f"{i}. {issue}\n"
+        else:
+            analysis += "未发现明显地形限制因素。\n"
+        
+        analysis += f"""
+【建议事项】
+"""
+        for i, rec in enumerate(recommendations, 1):
+            analysis += f"{i}. {rec}\n"
+        
+        analysis += f"""
+{'='*60}
+【说明】
+此评估基于地形数据自动生成。
+配置LLM API密钥可获得更详细的AI智能分析。
+{'='*60}
+"""
+        
+        return analysis
+
+    def _ai_construction_analysis(self, stats, location_info, bounds, radius_km, construction_type, base_analysis):
+        """
+        AI增强的建筑选址分析
+        """
+        center_lat = (bounds['min_lat'] + bounds['max_lat']) / 2
+        center_lng = (bounds['min_lng'] + bounds['max_lng']) / 2
+        
+        prompt = f"""
+你是一位资深的城市规划师、土木工程师和建筑选址专家。请根据以下数据，对该地区的{construction_type}选址进行专业分析。
+
+【地理位置】
+- 中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+- 区域: {location_info['region']}
+- 气候: {location_info['climate']}
+- 地质背景: {location_info['geological_context']}
+
+【地形数据】
+- 平均海拔: {stats['avg_elev']:.2f} 米
+- 海拔范围: {stats['min_elev']:.2f}m ~ {stats['max_elev']:.2f}m
+- 海拔差: {stats['elev_range']:.2f} 米
+- 平均坡度: {stats['avg_slope']:.4f}
+- 最大坡度: {stats['max_slope']:.4f}
+- 地形类型: {stats['terrain_type']}
+
+【建筑类型】{construction_type}
+
+请提供以下方面的专业分析：
+
+1. 【总体适用性评估】
+   - 该地区是否适合{construction_type}建设？
+   - 给出1-100的适用性评分
+   - 主要优势和劣势
+
+2. 【地形影响分析】
+   - 坡度对建设成本的影响
+   - 海拔高度的影响
+   - 地形起伏对场地规划的要求
+
+3. 【工程建议】
+   - 地基处理建议
+   - 场地平整方案
+   - 排水系统设计建议
+
+4. 【风险评估】
+   - 地质灾害风险（滑坡、泥石流等）
+   - 气候相关风险
+   - 环境保护要求
+
+5. 【成本估算参考】
+   - 地形相关的额外成本估算
+   - 与平坦地区相比的成本差异
+
+请用中文回答，要求：
+- 专业但实用
+- 结合具体数据
+- 提供可操作的建议
+- 总字数控制在800-1200字
+"""
+        
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "你是一位资深的城市规划师、土木工程师和建筑选址专家。你精通地形对建筑的影响、地基工程、场地规划和成本估算。你的建议需要专业、实用、可操作。"
+                    },
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ],
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            ai_analysis = response.choices[0].message.content
+            
+            full_analysis = f"""
+{'='*60}
+            建筑选址评估报告（AI智能分析）
+{'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+
+【基本信息】
+建筑类型: {construction_type}
+中心坐标: {center_lat:.4f}°N, {center_lng:.4f}°E
+搜索半径: {radius_km} 公里
+地理位置: {location_info['region']}
+地形类型: {stats['terrain_type']}
+
+{'='*60}
+                    AI分析结果
+{'='*60}
+
+{ai_analysis}
+
+{'='*60}
+【基础评估摘要】
+平均海拔: {stats['avg_elev']:.1f}m | 海拔差: {stats['elev_range']:.1f}m
+平均坡度: {stats['avg_slope']:.4f}
+
+【数据来源说明】
+本报告基于地形高程数据生成，AI分析提供专业解读。
+{'='*60}
+"""
+            
+            return full_analysis
+            
+        except Exception as e:
+            print(f"AI建筑选址分析请求失败: {e}")
+            return base_analysis
+
+    def generate_context_summary(self, result_data):
+        """
+        从结果数据生成上下文摘要，用于问答
+        """
+        if not result_data:
+            return ""
+        
+        center = result_data.get('center', {})
+        elevation_stats = result_data.get('elevation_stats', {})
+        terrain_analysis = result_data.get('terrain_analysis', '')
+        
+        summary = f"""
+【当前分析区域信息】
+- 中心坐标: 纬度 {center.get('lat', 'N/A')}, 经度 {center.get('lng', 'N/A')}
+- 搜索半径: {result_data.get('radius', 'N/A')} 公里
+
+【地形统计】
+- 最低海拔: {elevation_stats.get('min', 'N/A'):.1f} 米
+- 最高海拔: {elevation_stats.get('max', 'N/A'):.1f} 米
+- 平均海拔: {elevation_stats.get('mean', 'N/A'):.1f} 米
+- 海拔差: {elevation_stats.get('range', 'N/A'):.1f} 米
+"""
+        
+        if terrain_analysis:
+            summary += f"""
+【地形分析摘要】
+{terrain_analysis[:500]}...
+"""
+        
+        return summary
