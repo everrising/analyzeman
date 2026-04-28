@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地形地图分析结果</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f7fa;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            padding: 20px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        .header h1 {
+            font-size: 1.5em;
+        }
+        
+        .back-btn {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+        
+        .back-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 30px;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 60px;
+        }
+        
+        .spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid #e0e0e0;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .error {
+            background: #fff0f0;
+            border: 1px solid #ffcccc;
+            color: #cc0000;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            margin: 20px;
+        }
+        
+        .content {
+            display: none;
+        }
+        
+        .content.active {
+            display: block;
+        }
+        
+        .info-section {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+        
+        .section-title {
+            font-size: 1.2em;
+            color: #1e3c72;
+            margin-bottom: 20px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+        }
+        
+        .section-title::before {
+            content: '';
+            display: inline-block;
+            width: 4px;
+            height: 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin-right: 12px;
+            border-radius: 2px;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+        
+        .stat-card {
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 2em;
+            font-weight: 700;
+            color: #1e3c72;
+        }
+        
+        .stat-label {
+            color: #666;
+            margin-top: 8px;
+            font-size: 0.9em;
+        }
+        
+        .stat-unit {
+            font-size: 0.6em;
+            color: #888;
+        }
+        
+        .map-section {
+            margin-bottom: 25px;
+        }
+        
+        .map-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .tab-btn {
+            background: white;
+            border: 2px solid #e0e0e0;
+            padding: 12px 24px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .tab-btn:hover {
+            border-color: #667eea;
+            color: #667eea;
+        }
+        
+        .tab-btn.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: transparent;
+        }
+        
+        .map-container {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+            position: relative;
+        }
+        
+        .map-wrapper {
+            position: relative;
+            max-width: 100%;
+            overflow: auto;
+        }
+        
+        .map-image {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            transition: transform 0.2s ease;
+            transform-origin: top left;
+        }
+        
+        .map-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .zoom-btn {
+            background: white;
+            border: 1px solid #ddd;
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+        
+        .zoom-btn:hover {
+            background: #f0f0f0;
+            border-color: #667eea;
+        }
+        
+        .zoom-level {
+            background: #f5f7fa;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            color: #666;
+        }
+        
+        .scale-bar {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            z-index: 10;
+        }
+        
+        .scale-bar .scale-line {
+            height: 4px;
+            background: linear-gradient(90deg, #333 0%, #333 50%, transparent 50%, transparent 100%);
+            background-size: 20px 4px;
+            margin-top: 5px;
+            border-radius: 2px;
+        }
+        
+        .analysis-section {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+        
+        .analysis-content {
+            background: #fafbfc;
+            border-left: 4px solid #667eea;
+            padding: 20px;
+            border-radius: 0 8px 8px 0;
+            line-height: 1.8;
+            color: #333;
+            white-space: pre-line;
+        }
+        
+        .chat-section {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+        
+        .chat-messages {
+            max-height: 300px;
+            overflow-y: auto;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: #fafbfc;
+            border-radius: 10px;
+        }
+        
+        .chat-message {
+            margin-bottom: 15px;
+            padding: 12px 16px;
+            border-radius: 12px;
+            max-width: 80%;
+        }
+        
+        .chat-message.user {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            margin-left: auto;
+        }
+        
+        .chat-message.assistant {
+            background: #e8f4fd;
+            color: #333;
+        }
+        
+        .chat-input-area {
+            display: flex;
+            gap: 10px;
+        }
+        
+        .chat-input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+        
+        .chat-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .chat-send-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+        
+        .chat-send-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+        
+        .chat-send-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .legend-section {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+        
+        .legend-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .legend-color {
+            width: 30px;
+            height: 30px;
+            border-radius: 6px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+        
+        .legend-text {
+            font-size: 14px;
+            color: #333;
+        }
+        
+        @media (max-width: 768px) {
+            .header {
+                padding: 15px 20px;
+                flex-direction: column;
+                gap: 15px;
+                text-align: center;
+            }
+            
+            .container {
+                padding: 15px;
+            }
+            
+            .stats-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+            
+            .map-tabs {
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🗺️ 地形地图分析结果</h1>
+        <button class="back-btn" onclick="window.location.href='/'">
+            ← 返回首页
+        </button>
+    </div>
+    
+    <div class="container">
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>正在加载分析结果...</p>
+        </div>
+        
+        <div class="error" id="error" style="display: none;">
+            <h3>❌ 加载失败</h3>
+            <p id="errorText"></p>
+            <button class="back-btn" onclick="window.location.href='/'">返回首页重试</button>
+        </div>
+        
+        <div class="content" id="content">
+            <div class="info-section">
+                <div class="section-title">📍 基本信息</div>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-value" id="centerLat">--</div>
+                        <div class="stat-label">中心纬度</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="centerLng">--</div>
+                        <div class="stat-label">中心经度</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="radius">-- <span class="stat-unit">km</span></div>
+                        <div class="stat-label">搜索半径</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="minElev">-- <span class="stat-unit">m</span></div>
+                        <div class="stat-label">最低海拔</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="maxElev">-- <span class="stat-unit">m</span></div>
+                        <div class="stat-label">最高海拔</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="avgElev">-- <span class="stat-unit">m</span></div>
+                        <div class="stat-label">平均海拔</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="map-section">
+                <div class="section-title">🗺️ 地图视图</div>
+                <div class="map-tabs">
+                    <button class="tab-btn active" onclick="switchMap('terrain')">
+                        🌄 原始地形图
+                    </button>
+                    <button class="tab-btn" onclick="switchMap('elevation')">
+                        📊 高程渲染图
+                    </button>
+                    <button class="tab-btn" onclick="switchMap('combined')">
+                        🔍 组合对比图
+                    </button>
+                </div>
+                
+                <div class="map-container">
+                    <div class="map-controls">
+                        <button class="zoom-btn" onclick="zoomIn()">➕</button>
+                        <button class="zoom-btn" onclick="zoomOut()">➖</button>
+                        <button class="zoom-btn" onclick="resetZoom()">🔄</button>
+                        <span class="zoom-level" id="zoomLevel">缩放: 100%</span>
+                    </div>
+                    
+                    <div class="map-wrapper" id="mapWrapper">
+                        <img id="mapImage" class="map-image" src="" alt="地形地图">
+                        <div class="scale-bar" id="scaleBar">
+                            <div id="scaleText">比例尺: --</div>
+                            <div class="scale-line" id="scaleLine" style="width: 0px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="analysis-section">
+                <div class="section-title">🤖 AI地形分析</div>
+                <div class="analysis-content" id="analysisContent">
+                    正在加载AI分析结果...
+                </div>
+            </div>
+            
+            <div class="chat-section">
+                <div class="section-title">💬 地理问答</div>
+                <div class="chat-messages" id="chatMessages">
+                    <div class="chat-message assistant">
+                        您好！我是您的地理助手。有什么关于这个地区地形的问题吗？
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <input type="text" class="chat-input" id="chatInput" placeholder="输入您的问题，例如：这个地区的地形特点是什么？">
+                    <button class="chat-send-btn" id="sendBtn" onclick="sendQuestion()">发送</button>
+                </div>
+            </div>
+            
+            <div class="legend-section">
+                <div class="section-title">📖 地形图例</div>
+                <div class="legend-grid">
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #000064;"></div>
+                        <div class="legend-text">深水 (< -50m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #00008C;"></div>
+                        <div class="legend-text">中等深度 (-50~-10m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #0032C8;"></div>
+                        <div class="legend-text">浅水 (-10~0m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #D2B48C;"></div>
+                        <div class="legend-text">海岸线 (0~5m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #228B22;"></div>
+                        <div class="legend-text">低地平原 (5~20m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #32A032;"></div>
+                        <div class="legend-text">平原 (20~50m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #6B8E23;"></div>
+                        <div class="legend-text">低丘陵 (50~100m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #8B4513;"></div>
+                        <div class="legend-text">丘陵 (100~200m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #A0522D;"></div>
+                        <div class="legend-text">低山 (200~500m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #808080;"></div>
+                        <div class="legend-text">中山 (500~1000m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #A9A9A9;"></div>
+                        <div class="legend-text">高山 (1000~2000m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #C8C8C8;"></div>
+                        <div class="legend-text">更高山 (2000~3500m)</div>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #FFFAFA;"></div>
+                        <div class="legend-text">雪峰 (> 3500m)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        let resultData = null;
+        let currentMapType = 'terrain';
+        let currentZoom = 1;
+        
+        async function loadResult() {
+            const taskId = window.location.pathname.split('/').pop();
+            
+            try {
+                const response = await fetch(`/api/result/${taskId}`);
+                resultData = await response.json();
+                
+                if (response.ok) {
+                    displayResult(resultData);
+                } else {
+                    showError(resultData.message || '加载失败');
+                }
+            } catch (error) {
+                showError('网络错误，请稍后重试');
+                console.error('加载结果失败:', error);
+            }
+        }
+        
+        function showError(message) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('errorText').textContent = message;
+        }
+        
+        function displayResult(data) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').classList.add('active');
+            
+            document.getElementById('centerLat').textContent = data.center.lat.toFixed(4);
+            document.getElementById('centerLng').textContent = data.center.lng.toFixed(4);
+            document.getElementById('radius').innerHTML = `${data.radius} <span class="stat-unit">km</span>`;
+            document.getElementById('minElev').innerHTML = `${data.elevation_stats.min.toFixed(1)} <span class="stat-unit">m</span>`;
+            document.getElementById('maxElev').innerHTML = `${data.elevation_stats.max.toFixed(1)} <span class="stat-unit">m</span>`;
+            document.getElementById('avgElev').innerHTML = `${data.elevation_stats.mean.toFixed(1)} <span class="stat-unit">m</span>`;
+            
+            updateMapImage();
+            
+            const analysisContent = document.getElementById('analysisContent');
+            if (data.terrain_analysis) {
+                analysisContent.textContent = data.terrain_analysis;
+            } else {
+                analysisContent.textContent = 'AI分析功能需要配置OpenAI API密钥。当前显示的是模拟地形数据。';
+            }
+            
+            if (data.scale) {
+                const scaleBar = document.getElementById('scaleBar');
+                document.getElementById('scaleText').textContent = `比例尺: ${data.scale.scale_km} km`;
+                document.getElementById('scaleLine').style.width = `${data.scale.scale_pixels}px`;
+            }
+        }
+        
+        function updateMapImage() {
+            const mapImage = document.getElementById('mapImage');
+            if (resultData && resultData.images) {
+                mapImage.src = resultData.images[currentMapType];
+            }
+        }
+        
+        function switchMap(type) {
+            currentMapType = type;
+            
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            updateMapImage();
+            resetZoom();
+        }
+        
+        function zoomIn() {
+            if (currentZoom < 3) {
+                currentZoom += 0.25;
+                updateZoom();
+            }
+        }
+        
+        function zoomOut() {
+            if (currentZoom > 0.25) {
+                currentZoom -= 0.25;
+                updateZoom();
+            }
+        }
+        
+        function resetZoom() {
+            currentZoom = 1;
+            updateZoom();
+        }
+        
+        function updateZoom() {
+            const mapImage = document.getElementById('mapImage');
+            mapImage.style.transform = `scale(${currentZoom})`;
+            document.getElementById('zoomLevel').textContent = `缩放: ${Math.round(currentZoom * 100)}%`;
+        }
+        
+        async function sendQuestion() {
+            const input = document.getElementById('chatInput');
+            const sendBtn = document.getElementById('sendBtn');
+            const question = input.value.trim();
+            
+            if (!question) return;
+            
+            const chatMessages = document.getElementById('chatMessages');
+            
+            chatMessages.innerHTML += `
+                <div class="chat-message user">
+                    ${question}
+                </div>
+            `;
+            
+            input.value = '';
+            sendBtn.disabled = true;
+            
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            
+            try {
+                let context = '';
+                if (resultData) {
+                    context = `当前分析区域：
+- 中心坐标：纬度 ${resultData.center.lat}，经度 ${resultData.center.lng}
+- 搜索半径：${resultData.radius} 公里
+- 海拔范围：${resultData.elevation_stats.min.toFixed(1)}m - ${resultData.elevation_stats.max.toFixed(1)}m
+- 平均海拔：${resultData.elevation_stats.mean.toFixed(1)}m
+
+之前的分析结果：
+${resultData.terrain_analysis || '暂无详细分析'}`;
+                }
+                
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        question,
+                        context
+                    })
+                });
+                
+                const data = await response.json();
+                
+                chatMessages.innerHTML += `
+                    <div class="chat-message assistant">
+                        ${data.success ? data.answer : '抱歉，处理您的问题时出现错误。'}
+                    </div>
+                `;
+                
+            } catch (error) {
+                chatMessages.innerHTML += `
+                    <div class="chat-message assistant">
+                        抱歉，网络请求失败，请稍后重试。
+                    </div>
+                `;
+                console.error('发送问题失败:', error);
+            }
+            
+            sendBtn.disabled = false;
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        document.getElementById('chatInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendQuestion();
+            }
+        });
+        
+        loadResult();
+    </script>
+</body>
+</html>

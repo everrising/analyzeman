@@ -1,9 +1,11 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
+from matplotlib.patches import Rectangle
 from config import Config
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 import os
+import math
 
 class MapRenderer:
     def __init__(self):
@@ -11,25 +13,146 @@ class MapRenderer:
         self.terrain_colors = Config.TERRAIN_COLORS
         self.elevation_levels = Config.ELEVATION_LEVELS
         
-        self._init_colormaps()
+        self._init_professional_colormaps()
+        self._set_matplotlib_style()
     
-    def _init_colormaps(self):
-        colors = [
-            (0.0, (0, 0, 139)),           # 深海 (-9999到0)
-            (0.1, (0, 0, 255)),           # 浅海 (0附近)
-            (0.2, (34, 139, 34)),         # 低地 (0-100m)
-            (0.4, (124, 185, 124)),       # 丘陵 (100-500m)
-            (0.6, (139, 69, 19)),         # 山地 (500-1000m)
-            (0.8, (160, 82, 45)),         # 高山 (1000-2000m)
-            (0.9, (192, 192, 192)),       # 更高山 (2000-4000m)
-            (1.0, (255, 250, 250)),       # 雪峰 (4000m以上)
+    def _set_matplotlib_style(self):
+        plt.style.use('default')
+        plt.rcParams['font.family'] = ['Microsoft YaHei', 'SimHei', 'Arial', 'sans-serif']
+        plt.rcParams['font.size'] = 10
+        plt.rcParams['axes.labelsize'] = 10
+        plt.rcParams['axes.titlesize'] = 12
+        plt.rcParams['xtick.labelsize'] = 9
+        plt.rcParams['ytick.labelsize'] = 9
+        plt.rcParams['figure.dpi'] = 150
+        plt.rcParams['savefig.dpi'] = 300
+        plt.rcParams['savefig.bbox'] = 'tight'
+        plt.rcParams['savefig.pad_inches'] = 0.1
+    
+    def _init_professional_colormaps(self):
+        terrain_colors_list = [
+            (-100, (0, 0, 64)),
+            (-50, (0, 0, 100)),
+            (-20, (0, 0, 139)),
+            (-10, (0, 30, 180)),
+            (-5, (0, 60, 200)),
+            (0, (0, 100, 220)),
+            (2, (210, 180, 140)),
+            (5, (194, 178, 128)),
+            (10, (160, 200, 140)),
+            (20, (120, 180, 100)),
+            (30, (100, 160, 80)),
+            (50, (80, 140, 60)),
+            (100, (140, 120, 60)),
+            (150, (160, 110, 50)),
+            (200, (180, 100, 40)),
+            (300, (160, 80, 30)),
+            (400, (140, 70, 25)),
+            (500, (120, 100, 90)),
+            (700, (150, 130, 120)),
+            (1000, (180, 170, 160)),
+            (1500, (200, 190, 180)),
+            (2000, (220, 215, 210)),
+            (2500, (240, 235, 230)),
+            (3000, (250, 248, 245)),
+            (3500, (255, 253, 252)),
+            (5000, (255, 255, 255)),
         ]
         
-        normalized_colors = [(pos, (r/255, g/255, b/255)) for pos, (r, g, b) in colors]
-        self.terrain_cmap = LinearSegmentedColormap.from_list('terrain_custom', normalized_colors)
+        elevations = np.array([c[0] for c in terrain_colors_list])
+        colors = np.array([c[1] for c in terrain_colors_list]) / 255.0
+        
+        norm_elev = (elevations - elevations.min()) / (elevations.max() - elevations.min())
+        color_tuples = list(zip(norm_elev, colors))
+        
+        self.terrain_cmap = LinearSegmentedColormap.from_list('professional_terrain', color_tuples)
+        
+        self.elevation_bounds = elevations
+        self.color_list = colors
     
-    def render_terrain_from_elevation(self, elevation_grid, bounds, output_path=None, show=True):
-        fig, ax = plt.subplots(figsize=(12, 10))
+    def _calculate_hillshade(self, elevation, azimuth=315, altitude=45):
+        """
+        计算晕渲效果（Hillshading）
+        模拟阳光照射地形产生的阴影效果
+        """
+        azimuth = 360.0 - azimuth
+        
+        x, y = np.gradient(elevation)
+        
+        slope = np.pi/2. - np.arctan(np.sqrt(x*x + y*y))
+        
+        aspect = np.arctan2(-x, y)
+        
+        azimuthrad = azimuth * np.pi / 180.
+        altituderad = altitude * np.pi / 180.
+        
+        shaded = np.sin(altituderad) * np.sin(slope) + \
+                 np.cos(altituderad) * np.cos(slope) * \
+                 np.cos((azimuthrad - np.pi/2.) - aspect)
+        
+        return 255 * (shaded + 1) / 2
+    
+    def _create_contour_levels(self, min_elev, max_elev):
+        """
+        根据海拔范围自动选择合适的等高线间距
+        """
+        elev_range = max_elev - min_elev
+        
+        if elev_range < 50:
+            interval = 5
+        elif elev_range < 100:
+            interval = 10
+        elif elev_range < 200:
+            interval = 20
+        elif elev_range < 500:
+            interval = 50
+        elif elev_range < 1000:
+            interval = 100
+        elif elev_range < 2000:
+            interval = 200
+        else:
+            interval = 500
+        
+        min_level = math.floor(min_elev / interval) * interval
+        max_level = math.ceil(max_elev / interval) * interval
+        
+        levels = np.arange(min_level, max_level + interval, interval)
+        
+        return levels, interval
+    
+    def render_terrain_from_elevation(self, elevation_grid, bounds, output_path=None, show=True, 
+                                        add_hillshade=True, add_contours=True, add_colorbar=True):
+        """
+        专业级地形渲染
+        支持晕渲效果、等高线、色阶等高级功能
+        """
+        fig_width = 14
+        fig_height = 12
+        
+        fig = plt.figure(figsize=(fig_width, fig_height))
+        
+        gs = fig.add_gridspec(1, 1)
+        ax = fig.add_subplot(gs[0, 0])
+        
+        min_elev = elevation_grid.min()
+        max_elev = elevation_grid.max()
+        
+        if add_hillshade:
+            hillshade = self._calculate_hillshade(elevation_grid)
+            
+            hillshade_cmap = plt.cm.gray
+            ax.imshow(
+                hillshade,
+                cmap=hillshade_cmap,
+                extent=[
+                    bounds['min_lng'],
+                    bounds['max_lng'],
+                    bounds['min_lat'],
+                    bounds['max_lat']
+                ],
+                origin='lower',
+                alpha=0.4
+            )
         
         im = ax.imshow(
             elevation_grid,
@@ -40,21 +163,104 @@ class MapRenderer:
                 bounds['min_lat'],
                 bounds['max_lat']
             ],
-            origin='lower'
+            origin='lower',
+            vmin=min_elev,
+            vmax=max_elev,
+            alpha=0.7 if add_hillshade else 1.0
         )
         
-        cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('Elevation (m)')
+        if add_contours:
+            levels, interval = self._create_contour_levels(min_elev, max_elev)
+            
+            if len(levels) > 1:
+                x = np.linspace(bounds['min_lng'], bounds['max_lng'], elevation_grid.shape[1])
+                y = np.linspace(bounds['min_lat'], bounds['max_lat'], elevation_grid.shape[0])
+                X, Y = np.meshgrid(x, y)
+                
+                contour = ax.contour(
+                    X, Y, elevation_grid,
+                    levels=levels,
+                    colors=['#333333'],
+                    linewidths=[0.3],
+                    alpha=0.5,
+                    zorder=3
+                )
+                
+                if len(levels) > 5:
+                    label_levels = levels[::len(levels)//5]
+                else:
+                    label_levels = levels
+                
+                try:
+                    ax.clabel(
+                        contour,
+                        levels=label_levels,
+                        inline=True,
+                        fontsize=7,
+                        fmt='%d',
+                        colors=['#000000'],
+                        zorder=4
+                    )
+                except:
+                    pass
         
-        ax.set_xlabel('Longitude')
-        ax.set_ylabel('Latitude')
-        ax.set_title('Terrain Map with Elevation')
+        ax.set_xlabel('经度 (°E)', fontsize=10, fontweight='medium')
+        ax.set_ylabel('纬度 (°N)', fontsize=10, fontweight='medium')
+        
+        ax.set_title(
+            '高程渲染地形图\n'
+            f'海拔范围: {min_elev:.1f}m ~ {max_elev:.1f}m',
+            fontsize=12,
+            fontweight='bold',
+            pad=15
+        )
         
         ax.set_aspect('equal', adjustable='box')
         
+        ax.tick_params(axis='both', which='major', labelsize=8)
+        ax.ticklabel_format(useOffset=False, style='plain')
+        
+        if add_colorbar:
+            cbar = plt.colorbar(
+                im, 
+                ax=ax,
+                orientation='vertical',
+                fraction=0.045,
+                pad=0.04
+            )
+            cbar.set_label('海拔高度 (m)', fontsize=10, fontweight='medium')
+            cbar.ax.tick_params(labelsize=8)
+        
+        info_text = (
+            f"区域范围:\n"
+            f"纬度: {bounds['min_lat']:.4f}° ~ {bounds['max_lat']:.4f}°\n"
+            f"经度: {bounds['min_lng']:.4f}° ~ {bounds['max_lng']:.4f}°\n"
+            f"平均海拔: {elevation_grid.mean():.1f}m\n"
+            f"海拔差: {max_elev - min_elev:.1f}m"
+        )
+        
+        props = dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.9, edgecolor='#cccccc')
+        ax.text(
+            0.02, 0.98, info_text,
+            transform=ax.transAxes,
+            fontsize=8,
+            verticalalignment='top',
+            bbox=props,
+            zorder=10
+        )
+        
+        plt.tight_layout()
+        
         if output_path:
-            plt.savefig(output_path, dpi=300, bbox_inches='tight')
-            print(f"Elevation-based terrain map saved to: {output_path}")
+            plt.savefig(
+                output_path,
+                dpi=300,
+                bbox_inches='tight',
+                facecolor='white',
+                edgecolor='none',
+                pad_inches=0.1
+            )
+            print(f"高程渲染地图已保存到: {output_path}")
         
         if show:
             plt.show()
@@ -63,73 +269,142 @@ class MapRenderer:
         
         return fig, ax
     
+    def _enhance_terrain_image(self, image):
+        """
+        增强地形图像质量
+        提升对比度、锐化等
+        """
+        enhancer = ImageEnhance.Contrast(image)
+        image = enhancer.enhance(1.15)
+        
+        enhancer = ImageEnhance.Sharpness(image)
+        image = enhancer.enhance(1.2)
+        
+        enhancer = ImageEnhance.Color(image)
+        image = enhancer.enhance(1.1)
+        
+        return image
+    
     def render_terrain_from_image(self, terrain_image, bounds, output_path=None, show=True, add_elevation_info=True):
-        fig, axes = plt.subplots(1, 2 if add_elevation_info else 1, figsize=(16, 8) if add_elevation_info else (12, 10))
+        """
+        渲染基于图像的地形地图
+        """
+        terrain_image = self._enhance_terrain_image(terrain_image)
         
         if add_elevation_info:
-            ax1, ax2 = axes
+            fig = plt.figure(figsize=(16, 10))
+            gs = fig.add_gridspec(1, 5)
+            
+            ax1 = fig.add_subplot(gs[0, 0:4])
+            ax2 = fig.add_subplot(gs[0, 4])
         else:
-            ax1 = axes
+            fig, ax1 = plt.subplots(figsize=(12, 10))
         
         ax1.imshow(terrain_image)
-        ax1.set_title('Terrain Map from Source')
+        ax1.set_title(
+            '地形卫星图\n'
+            f'范围: {bounds["min_lat"]:.4f}°N ~ {bounds["max_lat"]:.4f}°N, '
+            f'{bounds["min_lng"]:.4f}°E ~ {bounds["max_lng"]:.4f}°E',
+            fontsize=12,
+            fontweight='bold',
+            pad=15
+        )
         ax1.axis('off')
         
         if add_elevation_info:
-            self._add_elevation_legend(ax2)
+            ax2.set_title('海拔图例', fontsize=10, fontweight='bold', pad=10)
+            ax2.axis('off')
+            
+            legend_items = [
+                ('深水', '< -50m', (0, 0, 64)),
+                ('中水', '-50~-20m', (0, 0, 100)),
+                ('浅水', '-20~0m', (0, 30, 180)),
+                ('海岸线', '0~5m', (210, 180, 140)),
+                ('低平原', '5~20m', (160, 200, 140)),
+                ('平原', '20~50m', (120, 180, 100)),
+                ('高平原', '50~100m', (80, 140, 60)),
+                ('低丘陵', '100~200m', (180, 100, 40)),
+                ('丘陵', '200~500m', (140, 70, 25)),
+                ('低山', '500~1000m', (150, 130, 120)),
+                ('中山', '1000~2000m', (200, 190, 180)),
+                ('高山', '2000~3500m', (240, 235, 230)),
+                ('雪峰', '> 3500m', (255, 255, 255)),
+            ]
+            
+            y_pos = 0.95
+            for name, elev_range, color in legend_items:
+                color_norm = tuple(c / 255 for c in color)
+                
+                rect = Rectangle((0.1, y_pos - 0.06), 0.15, 0.045, color=color_norm, ec='#333333', lw=0.5)
+                ax2.add_patch(rect)
+                
+                ax2.text(
+                    0.28, y_pos - 0.035,
+                    f"{name}\n{elev_range}",
+                    fontsize=7,
+                    verticalalignment='center',
+                    linespacing=1.2
+                )
+                
+                y_pos -= 0.072
+        
+        plt.tight_layout()
         
         if output_path:
-            plt.savefig(output_path, dpi=300, bbox_inches='tight')
-            print(f"Image-based terrain map saved to: {output_path}")
+            plt.savefig(
+                output_path,
+                dpi=300,
+                bbox_inches='tight',
+                facecolor='white'
+            )
+            print(f"图像渲染地图已保存到: {output_path}")
         
         if show:
             plt.show()
         else:
             plt.close()
         
-        return fig, axes
-    
-    def _add_elevation_legend(self, ax):
-        ax.set_title('Elevation Legend')
-        ax.axis('off')
-        
-        legend_items = [
-            ('Deep Water', -9999, 0, (0, 0, 139)),
-            ('Shallow Water', 0, 0, (0, 0, 255)),
-            ('Lowland', 0, 100, (34, 139, 34)),
-            ('Foothills', 100, 500, (124, 185, 124)),
-            ('Mountains', 500, 1000, (139, 69, 19)),
-            ('High Mountains', 1000, 2000, (160, 82, 45)),
-            ('Peaks', 2000, 4000, (192, 192, 192)),
-            ('Snow Peaks', 4000, 9999, (255, 250, 250)),
-        ]
-        
-        y_pos = 0.9
-        for name, min_elev, max_elev, color in legend_items:
-            color_norm = (c / 255 for c in color)
-            ax.add_patch(plt.Rectangle((0.1, y_pos - 0.08), 0.1, 0.07, color=tuple(c/255 for c in color)))
-            
-            if name == 'Deep Water':
-                elev_text = f'< 0m'
-            elif name == 'Shallow Water':
-                elev_text = '~0m'
-            elif name == 'Snow Peaks':
-                elev_text = f'> 4000m'
-            else:
-                elev_text = f'{min_elev}-{max_elev}m'
-            
-            ax.text(0.25, y_pos - 0.04, f"{name}: {elev_text}", 
-                   verticalalignment='center', fontsize=10)
-            y_pos -= 0.1
+        return fig, (ax1, ax2) if add_elevation_info else ax1
     
     def render_combined_map(self, terrain_image, elevation_grid, bounds, output_path=None, show=True):
-        fig, axes = plt.subplots(1, 2, figsize=(16, 8))
+        """
+        渲染组合地图（对比视图）
+        """
+        terrain_image = self._enhance_terrain_image(terrain_image)
         
-        ax1, ax2 = axes
+        fig = plt.figure(figsize=(18, 9))
+        
+        gs = fig.add_gridspec(1, 2, width_ratios=[1, 1], wspace=0.15)
+        
+        ax1 = fig.add_subplot(gs[0, 0])
         
         ax1.imshow(terrain_image)
-        ax1.set_title('Terrain Map (Source)')
+        ax1.set_title(
+            '地形卫星图',
+            fontsize=12,
+            fontweight='bold',
+            pad=10
+        )
         ax1.axis('off')
+        
+        ax2 = fig.add_subplot(gs[0, 1])
+        
+        min_elev = elevation_grid.min()
+        max_elev = elevation_grid.max()
+        
+        hillshade = self._calculate_hillshade(elevation_grid)
+        ax2.imshow(
+            hillshade,
+            cmap=plt.cm.gray,
+            extent=[
+                bounds['min_lng'],
+                bounds['max_lng'],
+                bounds['min_lat'],
+                bounds['max_lat']
+            ],
+            origin='lower',
+            alpha=0.4
+        )
         
         im = ax2.imshow(
             elevation_grid,
@@ -140,27 +415,51 @@ class MapRenderer:
                 bounds['min_lat'],
                 bounds['max_lat']
             ],
-            origin='lower'
+            origin='lower',
+            vmin=min_elev,
+            vmax=max_elev,
+            alpha=0.7
         )
-        ax2.set_title('Elevation-based Terrain Map')
-        ax2.set_xlabel('Longitude')
-        ax2.set_ylabel('Latitude')
         
-        cbar = plt.colorbar(im, ax=ax2)
-        cbar.set_label('Elevation (m)')
+        ax2.set_title(
+            f'高程渲染图 (海拔: {min_elev:.1f}~{max_elev:.1f}m)',
+            fontsize=12,
+            fontweight='bold',
+            pad=10
+        )
+        ax2.set_xlabel('经度', fontsize=9)
+        ax2.set_ylabel('纬度', fontsize=9)
+        ax2.tick_params(labelsize=7)
         
-        plt.suptitle('Combined Terrain Visualization', fontsize=14)
+        cbar = plt.colorbar(im, ax=ax2, fraction=0.045, pad=0.04)
+        cbar.set_label('海拔 (m)', fontsize=9)
+        cbar.ax.tick_params(labelsize=7)
+        
+        fig.suptitle(
+            f'地形对比分析 - 坐标: ({bounds["min_lat"] + (bounds["max_lat"]-bounds["min_lat"])/2:.4f}°N, '
+            f'{bounds["min_lng"] + (bounds["max_lng"]-bounds["min_lng"])/2:.4f}°E)',
+            fontsize=14,
+            fontweight='bold',
+            y=1.02
+        )
+        
+        plt.tight_layout()
         
         if output_path:
-            plt.savefig(output_path, dpi=300, bbox_inches='tight')
-            print(f"Combined terrain map saved to: {output_path}")
+            plt.savefig(
+                output_path,
+                dpi=300,
+                bbox_inches='tight',
+                facecolor='white'
+            )
+            print(f"组合对比地图已保存到: {output_path}")
         
         if show:
             plt.show()
         else:
             plt.close()
         
-        return fig, axes
+        return fig, (ax1, ax2)
     
     def save_map(self, image, filename):
         output_path = os.path.join(self.output_dir, filename)
@@ -171,5 +470,5 @@ class MapRenderer:
             pil_image = Image.fromarray(image)
             pil_image.save(output_path)
         
-        print(f"Map saved to: {output_path}")
+        print(f"地图已保存到: {output_path}")
         return output_path
