@@ -19,6 +19,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from modules.terrain_data import TerrainDataFetcher
 from modules.map_renderer import MapRenderer
 from modules.llm_assistant import LLMAssistant
+from modules.path_planner import PathPlanner
 from config import Config
 
 class LRUCache:
@@ -84,6 +85,7 @@ if Config.CACHE_ENABLED:
 fetcher = TerrainDataFetcher()
 renderer = MapRenderer()
 assistant = LLMAssistant()
+path_planner = PathPlanner()
 
 def pil_to_base64(img):
     """将PIL图像转换为base64字符串"""
@@ -484,6 +486,133 @@ def analyze_terrain_image():
                 'success': True,
                 'analysis': analysis
             })
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
+@app.route('/api/path/plan', methods=['POST'])
+def plan_path():
+    """路径规划API"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        start_lat = float(data.get('start_lat', 0))
+        start_lng = float(data.get('start_lng', 0))
+        end_lat = float(data.get('end_lat', 0))
+        end_lng = float(data.get('end_lng', 0))
+        
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'message': '请提供任务ID'
+            })
+        
+        result_data = _load_result_data(task_id)
+        if not result_data:
+            return jsonify({
+                'success': False,
+                'message': '任务不存在或数据已过期'
+            })
+        
+        bounds = result_data.get('bounds', {})
+        radius = result_data.get('radius', 5)
+        
+        if not bounds:
+            lat = result_data.get('center', {}).get('lat', 0)
+            lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(lat, lng, radius)
+        
+        min_lat, max_lat = bounds['min_lat'], bounds['max_lat']
+        min_lng, max_lng = bounds['min_lng'], bounds['max_lng']
+        
+        if not (min_lat <= start_lat <= max_lat and min_lat <= end_lat <= max_lat and
+                min_lng <= start_lng <= max_lng and min_lng <= end_lng <= max_lng):
+            return jsonify({
+                'success': False,
+                'message': '起点或终点坐标超出当前分析区域范围'
+            })
+        
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=100)
+        
+        path_result = path_planner.plan_path(
+            elevation_grid, bounds,
+            start_lat, start_lng,
+            end_lat, end_lng
+        )
+        
+        if path_result['success']:
+            path_image_path = os.path.join(Config.OUTPUT_DIR, f"{task_id}_path.png")
+            renderer.render_path_map(
+                elevation_grid, bounds, path_result,
+                output_path=path_image_path, show=False
+            )
+            
+            path_result['path_image_url'] = f"/output/{task_id}_path.png"
+        
+        return jsonify(path_result)
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
+@app.route('/api/path/analyze', methods=['POST'])
+def analyze_path():
+    """使用大模型分析路径"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        path_result = data.get('path_result', None)
+        
+        if not path_result or not path_result.get('success'):
+            return jsonify({
+                'success': False,
+                'message': '无效的路径规划结果'
+            })
+        
+        if not Config.is_llm_available():
+            return jsonify({
+                'success': False,
+                'message': 'LLM API未配置，请先配置LLM API密钥'
+            })
+        
+        prompt = path_planner.generate_path_analysis_prompt(path_result)
+        
+        if not prompt:
+            return jsonify({
+                'success': False,
+                'message': '无法生成分析提示词'
+            })
+        
+        cache_key = None
+        if llm_cache:
+            cache_key = llm_cache._generate_key('path_analysis', path_result.get('stats', {}))
+            cached_result = llm_cache.get(cache_key)
+            if cached_result:
+                return jsonify({
+                    'success': True,
+                    'analysis': cached_result,
+                    'cached': True
+                })
+        
+        analysis = assistant.ask_question(prompt, None)
+        
+        if llm_cache and cache_key:
+            llm_cache.set(cache_key, analysis)
+        
+        return jsonify({
+            'success': True,
+            'analysis': analysis,
+            'cached': False
+        })
         
     except Exception as e:
         import traceback

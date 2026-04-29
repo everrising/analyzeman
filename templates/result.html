@@ -484,6 +484,117 @@
             border-color: #667eea;
         }
         
+        .path-input-group {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .path-point {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #f8f9fa;
+            padding: 12px 16px;
+            border-radius: 10px;
+            border: 2px solid #e0e0e0;
+        }
+        
+        .path-point.start {
+            border-color: #4CAF50;
+            background: #E8F5E9;
+        }
+        
+        .path-point.end {
+            border-color: #F44336;
+            background: #FFEBEE;
+        }
+        
+        .path-point-label {
+            font-weight: bold;
+            font-size: 14px;
+            min-width: 60px;
+        }
+        
+        .path-point-label.start {
+            color: #2E7D32;
+        }
+        
+        .path-point-label.end {
+            color: #C62828;
+        }
+        
+        .path-coord-input {
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 14px;
+            width: 120px;
+        }
+        
+        .path-coord-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .quick-path-btn {
+            background: #f5f7fa;
+            border: 1px solid #e0e0e0;
+            padding: 8px 14px;
+            border-radius: 20px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            color: #555;
+        }
+        
+        .quick-path-btn:hover {
+            background: #e8f4fd;
+            border-color: #667eea;
+            color: #667eea;
+        }
+        
+        .path-result-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .path-stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        
+        .path-stat-card .path-stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .path-stat-card .path-stat-label {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        
+        .path-map-container {
+            margin-top: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        .path-map-container img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        
         .mini-spinner {
             width: 16px;
             height: 16px;
@@ -656,6 +767,9 @@
                     <button class="analysis-tab-btn active" onclick="switchAnalysisTab('chat')">
                         💬 地理问答
                     </button>
+                    <button class="analysis-tab-btn" onclick="switchAnalysisTab('path')">
+                        🧭 路径规划
+                    </button>
                     <button class="analysis-tab-btn" onclick="switchAnalysisTab('drone')">
                         🚁 无人机起降
                     </button>
@@ -665,6 +779,75 @@
                     <button class="analysis-tab-btn" onclick="switchAnalysisTab('image')">
                         🖼️ 图像分析
                     </button>
+                </div>
+                
+                <div id="pathAnalysis" class="analysis-result">
+                    <div style="margin-bottom: 20px;">
+                        <div style="margin-bottom: 10px; color: #666; font-size: 14px;">
+                            请输入起点和终点坐标进行路径规划：
+                        </div>
+                        <div style="margin-bottom: 10px; color: #888; font-size: 13px;">
+                            提示：可以使用快捷按钮快速选择区域内的关键点
+                        </div>
+                    </div>
+                    
+                    <div class="path-input-group">
+                        <div class="path-point start">
+                            <span class="path-point-label start">起点</span>
+                            <span style="color: #666; font-size: 13px;">纬度:</span>
+                            <input type="number" class="path-coord-input" id="startLat" placeholder="纬度" step="0.0001">
+                            <span style="color: #666; font-size: 13px;">经度:</span>
+                            <input type="number" class="path-coord-input" id="startLng" placeholder="经度" step="0.0001">
+                        </div>
+                    </div>
+                    
+                    <div class="path-input-group">
+                        <div class="path-point end">
+                            <span class="path-point-label end">终点</span>
+                            <span style="color: #666; font-size: 13px;">纬度:</span>
+                            <input type="number" class="path-coord-input" id="endLat" placeholder="纬度" step="0.0001">
+                            <span style="color: #666; font-size: 13px;">经度:</span>
+                            <input type="number" class="path-coord-input" id="endLng" placeholder="经度" step="0.0001">
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 15px;">
+                        <div style="margin-bottom: 8px; color: #666; font-size: 13px;">快捷选择：</div>
+                        <div class="quick-questions">
+                            <button class="quick-path-btn" onclick="setPathQuickPoint('nw')">
+                                从西北角到东南角
+                            </button>
+                            <button class="quick-path-btn" onclick="setPathQuickPoint('ne')">
+                                从东北角到西南角
+                            </button>
+                            <button class="quick-path-btn" onclick="setPathQuickPoint('center')">
+                                中心到西北角
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-top: 20px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                        <button class="chat-send-btn" id="planPathBtn" onclick="planPath()">
+                            🧭 开始路径规划
+                        </button>
+                        <button class="quick-btn" id="analyzePathBtn" onclick="analyzePathWithLLM()" style="display: none;">
+                            🤖 AI分析路径
+                        </button>
+                        <div id="pathLoading" class="analysis-loading" style="display: none; padding: 0; margin: 0;">
+                            <div class="mini-spinner"></div>
+                            <span style="margin-left: 8px; color: #666;">规划中...</span>
+                        </div>
+                    </div>
+                    
+                    <div id="pathResult" style="margin-top: 20px; display: none;">
+                        <div class="section-title" style="margin-bottom: 15px;">📊 路径规划结果</div>
+                        <div id="pathStats" class="path-result-stats"></div>
+                        <div class="analysis-result-content" id="pathAnalysisContent" style="margin-bottom: 20px;"></div>
+                        <div id="pathMapContainer" class="path-map-container" style="display: none;">
+                            <img id="pathMapImage" src="" alt="路径地图">
+                        </div>
+                        <div id="aiPathAnalysisContent" class="analysis-result-content" style="margin-top: 20px; display: none;"></div>
+                    </div>
                 </div>
                 
                 <div id="chatAnalysis" class="analysis-result active">
@@ -1067,6 +1250,8 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             
             if (tab === 'chat') {
                 document.getElementById('chatAnalysis').classList.add('active');
+            } else if (tab === 'path') {
+                document.getElementById('pathAnalysis').classList.add('active');
             } else if (tab === 'drone') {
                 document.getElementById('droneAnalysis').classList.add('active');
             } else if (tab === 'construction') {
@@ -1249,6 +1434,202 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             } finally {
                 analyzeBtn.disabled = false;
                 analyzeBtn.innerHTML = '🖼️ 重新分析';
+            }
+        }
+        
+        let currentPathResult = null;
+        
+        function setPathQuickPoint(type) {
+            if (!resultData) return;
+            
+            const bounds = resultData.bounds;
+            if (!bounds) return;
+            
+            let startLat, startLng, endLat, endLng;
+            
+            if (type === 'nw') {
+                startLat = bounds.max_lat - 0.001;
+                startLng = bounds.min_lng + 0.001;
+                endLat = bounds.min_lat + 0.001;
+                endLng = bounds.max_lng - 0.001;
+            } else if (type === 'ne') {
+                startLat = bounds.max_lat - 0.001;
+                startLng = bounds.max_lng - 0.001;
+                endLat = bounds.min_lat + 0.001;
+                endLng = bounds.min_lng + 0.001;
+            } else if (type === 'center') {
+                startLat = resultData.center.lat;
+                startLng = resultData.center.lng;
+                endLat = bounds.max_lat - 0.002;
+                endLng = bounds.min_lng + 0.002;
+            }
+            
+            document.getElementById('startLat').value = startLat.toFixed(6);
+            document.getElementById('startLng').value = startLng.toFixed(6);
+            document.getElementById('endLat').value = endLat.toFixed(6);
+            document.getElementById('endLng').value = endLng.toFixed(6);
+        }
+        
+        async function planPath() {
+            const taskId = window.location.pathname.split('/').pop();
+            const planBtn = document.getElementById('planPathBtn');
+            const loading = document.getElementById('pathLoading');
+            const result = document.getElementById('pathResult');
+            const analyzeBtn = document.getElementById('analyzePathBtn');
+            
+            const startLat = parseFloat(document.getElementById('startLat').value);
+            const startLng = parseFloat(document.getElementById('startLng').value);
+            const endLat = parseFloat(document.getElementById('endLat').value);
+            const endLng = parseFloat(document.getElementById('endLng').value);
+            
+            if (isNaN(startLat) || isNaN(startLng) || isNaN(endLat) || isNaN(endLng)) {
+                alert('请输入有效的起点和终点坐标');
+                return;
+            }
+            
+            planBtn.disabled = true;
+            planBtn.innerHTML = '<span class="mini-spinner"></span> 规划中...';
+            loading.style.display = 'flex';
+            result.style.display = 'none';
+            analyzeBtn.style.display = 'none';
+            
+            try {
+                const response = await fetch('/api/path/plan', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: taskId,
+                        start_lat: startLat,
+                        start_lng: startLng,
+                        end_lat: endLat,
+                        end_lng: endLng
+                    })
+                });
+                
+                const data = await response.json();
+                
+                loading.style.display = 'none';
+                
+                if (data.success) {
+                    currentPathResult = data;
+                    displayPathResult(data);
+                    result.style.display = 'block';
+                    analyzeBtn.style.display = 'inline-block';
+                } else {
+                    alert('路径规划失败: ' + data.message);
+                }
+                
+            } catch (error) {
+                loading.style.display = 'none';
+                alert('网络请求失败，请稍后重试。');
+                console.error('路径规划失败:', error);
+            } finally {
+                planBtn.disabled = false;
+                planBtn.innerHTML = '🧭 重新规划路径';
+            }
+        }
+        
+        function displayPathResult(data) {
+            const stats = data.stats;
+            const statsContainer = document.getElementById('pathStats');
+            const analysisContent = document.getElementById('pathAnalysisContent');
+            const mapContainer = document.getElementById('pathMapContainer');
+            const mapImage = document.getElementById('pathMapImage');
+            
+            statsContainer.innerHTML = `
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.total_distance_km.toFixed(2)}</div>
+                    <div class="path-stat-label">距离 (km)</div>
+                </div>
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.total_climb.toFixed(0)}</div>
+                    <div class="path-stat-label">累计爬升 (m)</div>
+                </div>
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.total_descent.toFixed(0)}</div>
+                    <div class="path-stat-label">累计下降 (m)</div>
+                </div>
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.avg_slope.toFixed(2)}</div>
+                    <div class="path-stat-label">平均坡度</div>
+                </div>
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.difficulty}</div>
+                    <div class="path-stat-label">难度等级</div>
+                </div>
+                <div class="path-stat-card">
+                    <div class="path-stat-value">${stats.path_points}</div>
+                    <div class="path-stat-label">路径点数</div>
+                </div>
+            `;
+            
+            analysisContent.textContent = `
+路径规划完成！
+
+【路径详情】
+- 起点: 纬度 ${data.start.lat.toFixed(6)}°, 经度 ${data.start.lng.toFixed(6)}°
+- 终点: 纬度 ${data.end.lat.toFixed(6)}°, 经度 ${data.end.lng.toFixed(6)}°
+
+【海拔信息】
+- 最低海拔: ${stats.min_elevation.toFixed(1)}m
+- 最高海拔: ${stats.max_elevation.toFixed(1)}m
+- 平均海拔: ${stats.avg_elevation.toFixed(1)}m
+
+【坡度信息】
+- 平均坡度: ${stats.avg_slope.toFixed(2)}
+- 最大坡度: ${stats.max_slope.toFixed(2)}
+
+点击下方按钮可使用AI进行更详细的路径分析。
+            `.trim();
+            
+            if (data.path_image_url) {
+                mapImage.src = data.path_image_url;
+                mapContainer.style.display = 'block';
+            }
+        }
+        
+        async function analyzePathWithLLM() {
+            if (!currentPathResult) {
+                alert('请先进行路径规划');
+                return;
+            }
+            
+            const analyzeBtn = document.getElementById('analyzePathBtn');
+            const aiAnalysisContent = document.getElementById('aiPathAnalysisContent');
+            
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> AI分析中...';
+            aiAnalysisContent.style.display = 'none';
+            
+            try {
+                const response = await fetch('/api/path/analyze', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: window.location.pathname.split('/').pop(),
+                        path_result: currentPathResult
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    aiAnalysisContent.textContent = data.analysis;
+                    aiAnalysisContent.style.display = 'block';
+                } else {
+                    alert('AI分析失败: ' + data.message);
+                }
+                
+            } catch (error) {
+                alert('网络请求失败，请稍后重试。');
+                console.error('AI路径分析失败:', error);
+            } finally {
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerHTML = '🤖 重新分析路径';
             }
         }
         

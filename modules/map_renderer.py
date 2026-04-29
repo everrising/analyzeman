@@ -478,3 +478,234 @@ class MapRenderer:
         
         print(f"地图已保存到: {output_path}")
         return output_path
+    
+    def render_path_map(self, elevation_grid, bounds, path_result, output_path=None, show=True):
+        """
+        渲染带有路径的地形地图
+        路径用高亮线段显示，起点和终点用特殊标记
+        """
+        fig_width = 16
+        fig_height = 14
+        
+        fig = plt.figure(figsize=(fig_width, fig_height), dpi=150)
+        gs = fig.add_gridspec(1, 1)
+        ax = fig.add_subplot(gs[0, 0])
+        
+        min_elev = elevation_grid.min()
+        max_elev = elevation_grid.max()
+        
+        hillshade = self._calculate_hillshade(elevation_grid)
+        hillshade_cmap = plt.cm.gray
+        ax.imshow(
+            hillshade,
+            cmap=hillshade_cmap,
+            extent=[
+                bounds['min_lng'],
+                bounds['max_lng'],
+                bounds['min_lat'],
+                bounds['max_lat']
+            ],
+            origin='lower',
+            alpha=0.35,
+            interpolation='lanczos'
+        )
+        
+        im = ax.imshow(
+            elevation_grid,
+            cmap=self.terrain_cmap,
+            extent=[
+                bounds['min_lng'],
+                bounds['max_lng'],
+                bounds['min_lat'],
+                bounds['max_lat']
+            ],
+            origin='lower',
+            vmin=min_elev,
+            vmax=max_elev,
+            alpha=0.8,
+            interpolation='lanczos'
+        )
+        
+        levels, interval = self._create_contour_levels(min_elev, max_elev)
+        if len(levels) > 1:
+            x = np.linspace(bounds['min_lng'], bounds['max_lng'], elevation_grid.shape[1])
+            y = np.linspace(bounds['min_lat'], bounds['max_lat'], elevation_grid.shape[0])
+            X, Y = np.meshgrid(x, y)
+            
+            contour = ax.contour(
+                X, Y, elevation_grid,
+                levels=levels,
+                colors=['#333333'],
+                linewidths=[0.3],
+                alpha=0.5,
+                zorder=3
+            )
+            
+            if len(levels) > 5:
+                label_levels = levels[::len(levels)//5]
+            else:
+                label_levels = levels
+            
+            try:
+                ax.clabel(
+                    contour,
+                    levels=label_levels,
+                    inline=True,
+                    fontsize=7,
+                    fmt='%d',
+                    colors=['#000000'],
+                    zorder=4
+                )
+            except:
+                pass
+        
+        if path_result and path_result['success']:
+            path = path_result['path']
+            stats = path_result['stats']
+            start = path_result['start']
+            end = path_result['end']
+            
+            path_lngs = [p['lng'] for p in path]
+            path_lats = [p['lat'] for p in path]
+            
+            ax.plot(
+                path_lngs, path_lats,
+                color='#FF6B6B',
+                linewidth=4,
+                linestyle='-',
+                alpha=0.8,
+                zorder=10,
+                label='规划路径'
+            )
+            
+            ax.plot(
+                path_lngs, path_lats,
+                color='#FFFFFF',
+                linewidth=2,
+                linestyle='-',
+                alpha=0.9,
+                zorder=11
+            )
+            
+            ax.scatter(
+                start['lng'], start['lat'],
+                color='#4CAF50',
+                s=200,
+                marker='o',
+                zorder=15,
+                edgecolor='#FFFFFF',
+                linewidth=3,
+                label='起点'
+            )
+            
+            ax.text(
+                start['lng'], start['lat'],
+                '  起点',
+                fontsize=12,
+                fontweight='bold',
+                color='#2E7D32',
+                ha='left',
+                va='center',
+                zorder=16
+            )
+            
+            ax.scatter(
+                end['lng'], end['lat'],
+                color='#F44336',
+                s=200,
+                marker='s',
+                zorder=15,
+                edgecolor='#FFFFFF',
+                linewidth=3,
+                label='终点'
+            )
+            
+            ax.text(
+                end['lng'], end['lat'],
+                '  终点',
+                fontsize=12,
+                fontweight='bold',
+                color='#C62828',
+                ha='left',
+                va='center',
+                zorder=16
+            )
+        
+        ax.set_xlabel('经度 (°E)', fontsize=10, fontweight='medium')
+        ax.set_ylabel('纬度 (°N)', fontsize=10, fontweight='medium')
+        
+        if path_result and path_result['success']:
+            stats = path_result['stats']
+            ax.set_title(
+                '路径规划地形图\n'
+                f'距离: {stats["total_distance_km"]:.2f}km | '
+                f'爬升: {stats["total_climb"]:.0f}m | '
+                f'难度: {stats["difficulty"]}',
+                fontsize=12,
+                fontweight='bold',
+                pad=15
+            )
+        else:
+            ax.set_title(
+                '路径规划地形图',
+                fontsize=12,
+                fontweight='bold',
+                pad=15
+            )
+        
+        ax.set_aspect('equal', adjustable='box')
+        ax.tick_params(axis='both', which='major', labelsize=8)
+        ax.ticklabel_format(useOffset=False, style='plain')
+        
+        cbar = plt.colorbar(
+            im, 
+            ax=ax,
+            orientation='vertical',
+            fraction=0.045,
+            pad=0.04
+        )
+        cbar.set_label('海拔高度 (m)', fontsize=10, fontweight='medium')
+        cbar.ax.tick_params(labelsize=8)
+        
+        if path_result and path_result['success']:
+            stats = path_result['stats']
+            info_text = (
+                f"路径信息:\n"
+                f"总距离: {stats['total_distance_km']:.2f} 公里\n"
+                f"最低海拔: {stats['min_elevation']:.1f} 米\n"
+                f"最高海拔: {stats['max_elevation']:.1f} 米\n"
+                f"累计爬升: {stats['total_climb']:.1f} 米\n"
+                f"累计下降: {stats['total_descent']:.1f} 米\n"
+                f"平均坡度: {stats['avg_slope']:.2f}\n"
+                f"路径点数: {stats['path_points']}"
+            )
+            
+            props = dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.9, edgecolor='#cccccc')
+            ax.text(
+                0.02, 0.98, info_text,
+                transform=ax.transAxes,
+                fontsize=8,
+                verticalalignment='top',
+                bbox=props,
+                zorder=20
+            )
+        
+        plt.tight_layout()
+        
+        if output_path:
+            plt.savefig(
+                output_path,
+                dpi=300,
+                bbox_inches='tight',
+                facecolor='white',
+                edgecolor='none',
+                pad_inches=0.1
+            )
+            print(f"路径地图已保存到: {output_path}")
+        
+        if show:
+            plt.show()
+        else:
+            plt.close()
+        
+        return fig, ax
