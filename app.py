@@ -630,6 +630,171 @@ def _load_result_data(task_id):
             return json.load(f)
     return None
 
+def _get_point_elevation_info(elevation_grid, bounds, lat, lng):
+    """获取指定点的高程和坡度信息"""
+    rows, cols = elevation_grid.shape
+    min_lat, max_lat = bounds['min_lat'], bounds['max_lat']
+    min_lng, max_lng = bounds['min_lng'], bounds['max_lng']
+    
+    row = int(rows * (lat - min_lat) / (max_lat - min_lat))
+    col = int(cols * (lng - min_lng) / (max_lng - min_lng))
+    
+    row = max(0, min(rows - 1, row))
+    col = max(0, min(cols - 1, col))
+    
+    elevation = elevation_grid[row, col]
+    
+    grad_y, grad_x = np.gradient(elevation_grid)
+    slopes = np.sqrt(grad_x**2 + grad_y**2)
+    slope = slopes[row, col]
+    
+    window_size = 3
+    row_min = max(0, row - window_size)
+    row_max = min(rows, row + window_size + 1)
+    col_min = max(0, col - window_size)
+    col_max = min(cols, col + window_size + 1)
+    
+    local_elevations = elevation_grid[row_min:row_max, col_min:col_max]
+    local_slopes = slopes[row_min:row_max, col_min:col_max]
+    
+    return {
+        'elevation': float(elevation),
+        'slope': float(slope),
+        'local_min_elev': float(local_elevations.min()),
+        'local_max_elev': float(local_elevations.max()),
+        'local_avg_elev': float(local_elevations.mean()),
+        'local_avg_slope': float(local_slopes.mean()),
+        'local_max_slope': float(local_slopes.max()),
+        'grid_row': row,
+        'grid_col': col
+    }
+
+@app.route('/api/analyze/drone-landing-point', methods=['POST'])
+def analyze_drone_landing_point():
+    """无人机起降点定点分析"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        lat = float(data.get('lat', 0))
+        lng = float(data.get('lng', 0))
+        
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'message': '请提供任务ID'
+            })
+        
+        result_data = _load_result_data(task_id)
+        if not result_data:
+            return jsonify({
+                'success': False,
+                'message': '任务不存在或数据已过期'
+            })
+        
+        bounds = result_data.get('bounds', {})
+        radius = result_data.get('radius', 5)
+        
+        if not bounds:
+            center_lat = result_data.get('center', {}).get('lat', 0)
+            center_lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(center_lat, center_lng, radius)
+        
+        min_lat, max_lat = bounds['min_lat'], bounds['max_lat']
+        min_lng, max_lng = bounds['min_lng'], bounds['max_lng']
+        
+        if not (min_lat <= lat <= max_lat and min_lng <= lng <= max_lng):
+            return jsonify({
+                'success': False,
+                'message': '选择的点超出当前分析区域范围'
+            })
+        
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=100)
+        
+        point_info = _get_point_elevation_info(elevation_grid, bounds, lat, lng)
+        
+        terrain_image_path = os.path.join(Config.OUTPUT_DIR, f"{task_id}_terrain.png")
+        terrain_image = terrain_image_path if os.path.exists(terrain_image_path) else None
+        
+        analysis = assistant.analyze_drone_landing_point(
+            elevation_grid, bounds, radius, lat, lng, point_info, terrain_image
+        )
+        
+        return jsonify({
+            'success': True,
+            'analysis': analysis,
+            'point_info': point_info
+        })
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
+@app.route('/api/analyze/construction-point', methods=['POST'])
+def analyze_construction_point():
+    """建筑选址定点分析"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        lat = float(data.get('lat', 0))
+        lng = float(data.get('lng', 0))
+        construction_type = data.get('construction_type', 'general')
+        
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'message': '请提供任务ID'
+            })
+        
+        result_data = _load_result_data(task_id)
+        if not result_data:
+            return jsonify({
+                'success': False,
+                'message': '任务不存在或数据已过期'
+            })
+        
+        bounds = result_data.get('bounds', {})
+        radius = result_data.get('radius', 5)
+        
+        if not bounds:
+            center_lat = result_data.get('center', {}).get('lat', 0)
+            center_lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(center_lat, center_lng, radius)
+        
+        min_lat, max_lat = bounds['min_lat'], bounds['max_lat']
+        min_lng, max_lng = bounds['min_lng'], bounds['max_lng']
+        
+        if not (min_lat <= lat <= max_lat and min_lng <= lng <= max_lng):
+            return jsonify({
+                'success': False,
+                'message': '选择的点超出当前分析区域范围'
+            })
+        
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=100)
+        
+        point_info = _get_point_elevation_info(elevation_grid, bounds, lat, lng)
+        
+        analysis = assistant.analyze_construction_point(
+            elevation_grid, bounds, radius, lat, lng, point_info, construction_type
+        )
+        
+        return jsonify({
+            'success': True,
+            'analysis': analysis,
+            'point_info': point_info
+        })
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
 @app.route('/api/config/status', methods=['GET'])
 def get_config_status():
     """获取配置状态"""

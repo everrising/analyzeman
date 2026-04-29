@@ -448,6 +448,159 @@
             flex-wrap: wrap;
         }
         
+        .map-click-mode {
+            background: #fff3e0;
+            border: 2px solid #ff9800;
+            border-radius: 8px;
+            padding: 10px 15px;
+            margin-bottom: 15px;
+            display: none;
+        }
+        
+        .map-click-mode.active {
+            display: block;
+        }
+        
+        .map-click-mode .mode-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .map-click-mode .mode-text {
+            font-weight: 600;
+            color: #e65100;
+        }
+        
+        .map-click-mode .mode-action {
+            background: #ff9800;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        
+        .map-click-mode .mode-action:hover {
+            background: #f57c00;
+        }
+        
+        .map-click-mode .mode-cancel {
+            background: #f5f5f5;
+            color: #666;
+            border: 1px solid #ddd;
+        }
+        
+        .map-click-mode .mode-cancel:hover {
+            background: #e0e0e0;
+        }
+        
+        .selected-point {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 3px solid white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            transform: translate(-50%, -50%);
+            z-index: 100;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        
+        .selected-point:hover {
+            transform: translate(-50%, -50%) scale(1.2);
+        }
+        
+        .selected-point.start {
+            background: #4CAF50;
+        }
+        
+        .selected-point.end {
+            background: #F44336;
+        }
+        
+        .selected-point.site {
+            background: #2196F3;
+        }
+        
+        .selected-point-label {
+            position: absolute;
+            top: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        
+        .map-wrapper {
+            position: relative;
+            max-width: 100%;
+            overflow: auto;
+            cursor: default;
+        }
+        
+        .map-wrapper.click-mode {
+            cursor: crosshair;
+        }
+        
+        .coord-display {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(255,255,255,0.95);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #333;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            z-index: 50;
+        }
+        
+        .point-info-panel {
+            background: #f5f7fa;
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+            display: none;
+        }
+        
+        .point-info-panel.active {
+            display: block;
+        }
+        
+        .point-info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        }
+        
+        .point-info-item {
+            background: white;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border-left: 3px solid #667eea;
+        }
+        
+        .point-info-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+        
+        .point-info-value {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1e3c72;
+        }
+        
         .config-status-item {
             display: flex;
             align-items: center;
@@ -725,6 +878,14 @@
                 </div>
                 
                 <div class="map-container">
+                    <div class="map-click-mode" id="mapClickMode">
+                        <div class="mode-info">
+                            <span class="mode-text" id="clickModeText">📍 地图选点模式</span>
+                            <button class="mode-action" id="confirmPointBtn" onclick="confirmSelectedPoint()">确认选择</button>
+                            <button class="mode-action mode-cancel" onclick="exitClickMode()">取消选点</button>
+                        </div>
+                    </div>
+                    
                     <div class="map-controls">
                         <button class="zoom-btn" onclick="zoomIn()">➕</button>
                         <button class="zoom-btn" onclick="zoomOut()">➖</button>
@@ -734,9 +895,18 @@
                     
                     <div class="map-wrapper" id="mapWrapper">
                         <img id="mapImage" class="map-image" src="" alt="地形地图">
+                        <div class="coord-display" id="coordDisplay" style="display: none;">
+                            纬度: <span id="coordLat">--</span> | 经度: <span id="coordLng">--</span>
+                        </div>
                         <div class="scale-bar" id="scaleBar">
                             <div id="scaleText">比例尺: --</div>
                             <div class="scale-line" id="scaleLine" style="width: 0px;"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="point-info-panel" id="pointInfoPanel">
+                        <div class="section-title" style="margin-bottom: 15px;">📍 选点信息</div>
+                        <div class="point-info-grid" id="pointInfoGrid">
                         </div>
                     </div>
                 </div>
@@ -814,14 +984,20 @@
                     <div style="margin-bottom: 15px;">
                         <div style="margin-bottom: 8px; color: #666; font-size: 13px;">快捷选择：</div>
                         <div class="quick-questions">
+                            <button class="quick-path-btn" onclick="startPathPointSelection('start')">
+                                📍 从地图选起点
+                            </button>
+                            <button class="quick-path-btn" onclick="startPathPointSelection('end')">
+                                📍 从地图选终点
+                            </button>
                             <button class="quick-path-btn" onclick="setPathQuickPoint('nw')">
-                                从西北角到东南角
+                                西北角→东南角
                             </button>
                             <button class="quick-path-btn" onclick="setPathQuickPoint('ne')">
-                                从东北角到西南角
+                                东北角→西南角
                             </button>
                             <button class="quick-path-btn" onclick="setPathQuickPoint('center')">
-                                中心到西北角
+                                中心→西北角
                             </button>
                         </div>
                     </div>
@@ -887,6 +1063,16 @@
                 </div>
                 
                 <div id="droneAnalysis" class="analysis-result">
+                    <div style="margin-bottom: 15px; color: #666; font-size: 14px;">
+                        您可以分析整个区域的起降条件，或在地图上选择具体位置进行定点分析：
+                    </div>
+                    
+                    <div class="quick-questions" style="margin-bottom: 15px;">
+                        <button class="quick-path-btn" onclick="startSiteSelection('drone')">
+                            📍 在地图上选点分析
+                        </button>
+                    </div>
+                    
                     <div class="analysis-loading" id="droneLoading">
                         <div class="spinner" style="width: 40px; height: 40px;"></div>
                         <p style="margin-top: 15px; color: #666;">正在分析无人机起降条件...</p>
@@ -896,14 +1082,24 @@
                             点击下方按钮开始分析该地区的无人机起降条件。
                         </div>
                     </div>
-                    <div style="margin-top: 15px; display: flex; align-items: center;">
+                    <div style="margin-top: 15px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
                         <button class="chat-send-btn" id="analyzeDroneBtn" onclick="analyzeDroneLanding()">
-                            🔍 分析无人机起降条件
+                            🔍 分析整个区域
                         </button>
                     </div>
                 </div>
                 
                 <div id="constructionAnalysis" class="analysis-result">
+                    <div style="margin-bottom: 15px; color: #666; font-size: 14px;">
+                        您可以分析整个区域的建筑选址条件，或在地图上选择具体位置进行定点分析：
+                    </div>
+                    
+                    <div class="quick-questions" style="margin-bottom: 15px;">
+                        <button class="quick-path-btn" onclick="startSiteSelection('construction')">
+                            📍 在地图上选点分析
+                        </button>
+                    </div>
+                    
                     <div class="analysis-loading" id="constructionLoading">
                         <div class="spinner" style="width: 40px; height: 40px;"></div>
                         <p style="margin-top: 15px; color: #666;">正在分析建筑选址条件...</p>
@@ -923,7 +1119,7 @@
                             <option value="agricultural">农业设施</option>
                         </select>
                         <button class="chat-send-btn" id="analyzeConstructionBtn" onclick="analyzeConstruction()">
-                            🔍 分析建筑选址条件
+                            🔍 分析整个区域
                         </button>
                     </div>
                 </div>
@@ -1088,8 +1284,11 @@
             
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.classList.remove('active');
+                if (btn.textContent.includes(type === 'terrain' ? '原始地形图' : 
+                    type === 'elevation' ? '高程渲染图' : '组合对比图')) {
+                    btn.classList.add('active');
+                }
             });
-            event.target.classList.add('active');
             
             updateMapImage();
             resetZoom();
@@ -1157,10 +1356,6 @@
                 }
             }, { passive: false });
         }
-        
-        document.addEventListener('DOMContentLoaded', function() {
-            initWheelZoom();
-        });
         
         async function sendQuestion() {
             const input = document.getElementById('chatInput');
@@ -1242,7 +1437,17 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             document.querySelectorAll('.analysis-tab-btn').forEach(btn => {
                 btn.classList.remove('active');
             });
-            event.target.classList.add('active');
+            
+            document.querySelectorAll('.analysis-tab-btn').forEach(btn => {
+                const btnText = btn.textContent.trim();
+                if ((tab === 'chat' && btnText.includes('地理问答')) ||
+                    (tab === 'path' && btnText.includes('路径规划')) ||
+                    (tab === 'drone' && btnText.includes('无人机起降')) ||
+                    (tab === 'construction' && btnText.includes('建筑选址')) ||
+                    (tab === 'image' && btnText.includes('图像分析'))) {
+                    btn.classList.add('active');
+                }
+            });
             
             document.querySelectorAll('.analysis-result').forEach(el => {
                 el.classList.remove('active');
@@ -1632,6 +1837,370 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 analyzeBtn.innerHTML = '🤖 重新分析路径';
             }
         }
+        
+        let clickMode = null;
+        let selectedSiteLat = null;
+        let selectedSiteLng = null;
+        let selectedSiteType = null;
+        
+        function pixelToCoord(x, y) {
+            if (!resultData || !resultData.bounds) return null;
+            
+            const bounds = resultData.bounds;
+            const mapImage = document.getElementById('mapImage');
+            const mapWrapper = document.getElementById('mapWrapper');
+            
+            const imgRect = mapImage.getBoundingClientRect();
+            const wrapperRect = mapWrapper.getBoundingClientRect();
+            
+            const imgX = (x - wrapperRect.left + mapWrapper.scrollLeft) / currentZoom;
+            const imgY = (y - wrapperRect.top + mapWrapper.scrollTop) / currentZoom;
+            
+            const imgWidth = imgRect.width / currentZoom;
+            const imgHeight = imgRect.height / currentZoom;
+            
+            if (imgX < 0 || imgX > imgWidth || imgY < 0 || imgY > imgHeight) {
+                return null;
+            }
+            
+            const latRatio = 1 - (imgY / imgHeight);
+            const lngRatio = imgX / imgWidth;
+            
+            const lat = bounds.min_lat + (bounds.max_lat - bounds.min_lat) * latRatio;
+            const lng = bounds.min_lng + (bounds.max_lng - bounds.min_lng) * lngRatio;
+            
+            return { lat, lng };
+        }
+        
+        function coordToPixel(lat, lng) {
+            if (!resultData || !resultData.bounds) return null;
+            
+            const bounds = resultData.bounds;
+            const mapImage = document.getElementById('mapImage');
+            
+            const imgRect = mapImage.getBoundingClientRect();
+            const imgWidth = imgRect.width / currentZoom;
+            const imgHeight = imgRect.height / currentZoom;
+            
+            const latRatio = (lat - bounds.min_lat) / (bounds.max_lat - bounds.min_lat);
+            const lngRatio = (lng - bounds.min_lng) / (bounds.max_lng - bounds.min_lng);
+            
+            const x = lngRatio * imgWidth * currentZoom;
+            const y = (1 - latRatio) * imgHeight * currentZoom;
+            
+            return { x, y };
+        }
+        
+        function startPathPointSelection(pointType) {
+            if (!resultData) {
+                alert('请等待地图数据加载完成');
+                return;
+            }
+            
+            clickMode = `path_${pointType}`;
+            enterClickMode(`请在地图上点击选择${pointType === 'start' ? '起点' : '终点'}`);
+        }
+        
+        function startSiteSelection(siteType) {
+            if (!resultData) {
+                alert('请等待地图数据加载完成');
+                return;
+            }
+            
+            clickMode = `site_${siteType}`;
+            selectedSiteType = siteType;
+            enterClickMode('请在地图上点击选择分析点');
+        }
+        
+        function enterClickMode(promptText) {
+            const mapWrapper = document.getElementById('mapWrapper');
+            const clickModeBar = document.getElementById('mapClickMode');
+            const clickModeText = document.getElementById('clickModeText');
+            const coordDisplay = document.getElementById('coordDisplay');
+            const confirmBtn = document.getElementById('confirmPointBtn');
+            
+            mapWrapper.classList.add('click-mode');
+            clickModeBar.classList.add('active');
+            clickModeText.textContent = `📍 ${promptText}`;
+            coordDisplay.style.display = 'block';
+            confirmBtn.style.display = clickMode && clickMode.startsWith('site_') ? 'inline-block' : 'none';
+            
+            clearSelectedPoints();
+        }
+        
+        function exitClickMode() {
+            const mapWrapper = document.getElementById('mapWrapper');
+            const clickModeBar = document.getElementById('mapClickMode');
+            const coordDisplay = document.getElementById('coordDisplay');
+            const pointInfoPanel = document.getElementById('pointInfoPanel');
+            
+            mapWrapper.classList.remove('click-mode');
+            clickModeBar.classList.remove('active');
+            coordDisplay.style.display = 'none';
+            pointInfoPanel.classList.remove('active');
+            
+            clickMode = null;
+            selectedSiteLat = null;
+            selectedSiteLng = null;
+            selectedSiteType = null;
+        }
+        
+        function clearSelectedPoints() {
+            document.querySelectorAll('.selected-point').forEach(el => el.remove());
+        }
+        
+        function addSelectedPoint(lat, lng, pointType) {
+            const pixel = coordToPixel(lat, lng);
+            if (!pixel) return;
+            
+            const mapWrapper = document.getElementById('mapWrapper');
+            
+            const pointEl = document.createElement('div');
+            pointEl.className = `selected-point ${pointType}`;
+            pointEl.style.left = `${pixel.x}px`;
+            pointEl.style.top = `${pixel.y}px`;
+            
+            const labelEl = document.createElement('div');
+            labelEl.className = 'selected-point-label';
+            
+            let labelText = '';
+            if (pointType === 'start') labelText = '起点';
+            else if (pointType === 'end') labelText = '终点';
+            else if (pointType === 'site') labelText = '选点';
+            
+            labelEl.textContent = `${labelText} (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`;
+            pointEl.appendChild(labelEl);
+            
+            mapWrapper.appendChild(pointEl);
+        }
+        
+        function updateMouseCoord(event) {
+            if (!clickMode) return;
+            
+            const coord = pixelToCoord(event.clientX, event.clientY);
+            const coordDisplay = document.getElementById('coordDisplay');
+            
+            if (coord) {
+                document.getElementById('coordLat').textContent = coord.lat.toFixed(6);
+                document.getElementById('coordLng').textContent = coord.lng.toFixed(6);
+            }
+        }
+        
+        function handleMapClick(event) {
+            if (!clickMode) return;
+            
+            const coord = pixelToCoord(event.clientX, event.clientY);
+            if (!coord) return;
+            
+            if (clickMode === 'path_start') {
+                clearSelectedPoints();
+                addSelectedPoint(coord.lat, coord.lng, 'start');
+                
+                document.getElementById('startLat').value = coord.lat.toFixed(6);
+                document.getElementById('startLng').value = coord.lng.toFixed(6);
+                
+                document.getElementById('clickModeText').textContent = '起点已选择，可继续选择终点或取消';
+                clickMode = null;
+                setTimeout(() => exitClickMode(), 1500);
+                
+            } else if (clickMode === 'path_end') {
+                clearSelectedPoints();
+                addSelectedPoint(coord.lat, coord.lng, 'end');
+                
+                document.getElementById('endLat').value = coord.lat.toFixed(6);
+                document.getElementById('endLng').value = coord.lng.toFixed(6);
+                
+                document.getElementById('clickModeText').textContent = '终点已选择';
+                clickMode = null;
+                setTimeout(() => exitClickMode(), 1500);
+                
+            } else if (clickMode && clickMode.startsWith('site_')) {
+                clearSelectedPoints();
+                addSelectedPoint(coord.lat, coord.lng, 'site');
+                
+                selectedSiteLat = coord.lat;
+                selectedSiteLng = coord.lng;
+                
+                document.getElementById('clickModeText').textContent = `已选择: 纬度 ${coord.lat.toFixed(4)}°, 经度 ${coord.lng.toFixed(4)}°`;
+                
+                showPointInfo(coord.lat, coord.lng);
+            }
+        }
+        
+        function showPointInfo(lat, lng) {
+            if (!resultData) return;
+            
+            const pointInfoPanel = document.getElementById('pointInfoPanel');
+            const pointInfoGrid = document.getElementById('pointInfoGrid');
+            
+            const bounds = resultData.bounds;
+            const center_lat = (bounds.min_lat + bounds.max_lat) / 2;
+            const km_per_degree_lat = 111.32;
+            const km_per_degree_lng = 111.32 * Math.cos(Math.PI * center_lat / 180);
+            
+            const d_lat = Math.abs(lat - center_lat) * km_per_degree_lat;
+            const d_lng = Math.abs(lng - resultData.center.lng) * km_per_degree_lng;
+            const distance_from_center = Math.sqrt(d_lat * d_lat + d_lng * d_lng);
+            
+            pointInfoGrid.innerHTML = `
+                <div class="point-info-item">
+                    <div class="point-info-label">纬度</div>
+                    <div class="point-info-value">${lat.toFixed(6)}°</div>
+                </div>
+                <div class="point-info-item">
+                    <div class="point-info-label">经度</div>
+                    <div class="point-info-value">${lng.toFixed(6)}°</div>
+                </div>
+                <div class="point-info-item">
+                    <div class="point-info-label">距中心距离</div>
+                    <div class="point-info-value">${distance_from_center.toFixed(2)} km</div>
+                </div>
+                <div class="point-info-item">
+                    <div class="point-info-label">区域类型</div>
+                    <div class="point-info-value">${getRelativePosition(lat, lng)}</div>
+                </div>
+            `;
+            
+            pointInfoPanel.classList.add('active');
+        }
+        
+        function getRelativePosition(lat, lng) {
+            if (!resultData || !resultData.bounds) return '未知';
+            
+            const bounds = resultData.bounds;
+            const center_lat = (bounds.min_lat + bounds.max_lat) / 2;
+            const center_lng = (bounds.min_lng + bounds.max_lng) / 2;
+            
+            let pos = '';
+            if (lat > center_lat + 0.001) pos += '北';
+            else if (lat < center_lat - 0.001) pos += '南';
+            
+            if (lng > center_lng + 0.001) pos += '东';
+            else if (lng < center_lng - 0.001) pos += '西';
+            
+            return pos || '中心区域';
+        }
+        
+        async function confirmSelectedPoint() {
+            if (!selectedSiteLat || !selectedSiteLng) {
+                alert('请先在地图上选择一个点');
+                return;
+            }
+            
+            const taskId = window.location.pathname.split('/').pop();
+            
+            if (selectedSiteType === 'drone') {
+                await analyzeDronePoint(taskId, selectedSiteLat, selectedSiteLng);
+            } else if (selectedSiteType === 'construction') {
+                const constructionType = document.getElementById('constructionType').value;
+                await analyzeConstructionPoint(taskId, selectedSiteLat, selectedSiteLng, constructionType);
+            }
+            
+            exitClickMode();
+        }
+        
+        async function analyzeDronePoint(taskId, lat, lng) {
+            const loading = document.getElementById('droneLoading');
+            const result = document.getElementById('droneResult');
+            const analyzeBtn = document.getElementById('analyzeDroneBtn');
+            
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
+            loading.classList.add('active');
+            result.classList.remove('active');
+            
+            try {
+                const response = await fetch('/api/analyze/drone-landing-point', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: taskId,
+                        lat: lat,
+                        lng: lng
+                    })
+                });
+                
+                const data = await response.json();
+                
+                loading.classList.remove('active');
+                result.classList.add('active');
+                
+                if (data.success) {
+                    document.getElementById('droneAnalysisContent').textContent = data.analysis;
+                } else {
+                    document.getElementById('droneAnalysisContent').textContent = '分析失败: ' + data.message;
+                }
+                
+            } catch (error) {
+                loading.classList.remove('active');
+                result.classList.add('active');
+                document.getElementById('droneAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                console.error('无人机选点分析失败:', error);
+            } finally {
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerHTML = '🔍 分析整个区域';
+            }
+        }
+        
+        async function analyzeConstructionPoint(taskId, lat, lng, constructionType) {
+            const loading = document.getElementById('constructionLoading');
+            const result = document.getElementById('constructionResult');
+            const analyzeBtn = document.getElementById('analyzeConstructionBtn');
+            
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
+            loading.classList.add('active');
+            result.classList.remove('active');
+            
+            try {
+                const response = await fetch('/api/analyze/construction-point', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: taskId,
+                        lat: lat,
+                        lng: lng,
+                        construction_type: constructionType
+                    })
+                });
+                
+                const data = await response.json();
+                
+                loading.classList.remove('active');
+                result.classList.add('active');
+                
+                if (data.success) {
+                    document.getElementById('constructionAnalysisContent').textContent = data.analysis;
+                } else {
+                    document.getElementById('constructionAnalysisContent').textContent = '分析失败: ' + data.message;
+                }
+                
+            } catch (error) {
+                loading.classList.remove('active');
+                result.classList.add('active');
+                document.getElementById('constructionAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                console.error('建筑选点分析失败:', error);
+            } finally {
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerHTML = '🔍 分析整个区域';
+            }
+        }
+        
+        function initMapInteraction() {
+            const mapWrapper = document.getElementById('mapWrapper');
+            
+            mapWrapper.addEventListener('mousemove', updateMouseCoord);
+            mapWrapper.addEventListener('click', handleMapClick);
+        }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            initWheelZoom();
+            initMapInteraction();
+        });
         
         loadConfigStatus();
         loadResult();

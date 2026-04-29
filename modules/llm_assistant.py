@@ -1390,6 +1390,566 @@ API端点: {self.llm_config['base_url']}
             print(f"AI建筑选址分析请求失败: {e}")
             return base_analysis
 
+    def analyze_drone_landing_point(self, elevation_grid, bounds, radius_km, lat, lng, point_info, terrain_image=None):
+        """
+        定点分析：无人机起降点评估
+        分析用户在地图上选择的具体点是否适合无人机起降
+        """
+        location_info = self._get_location_info(lat, lng)
+        
+        suitability_score = self._evaluate_drone_point_suitability(point_info)
+        
+        base_analysis = self._generate_drone_point_base_analysis(
+            lat, lng, point_info, location_info, radius_km, suitability_score
+        )
+        
+        if not self.client:
+            return base_analysis
+        
+        try:
+            return self._ai_drone_point_analysis(
+                lat, lng, point_info, location_info, radius_km, suitability_score,
+                base_analysis, terrain_image
+            )
+        except Exception as e:
+            print(f"AI无人机定点分析失败: {e}")
+            return base_analysis
+    
+    def _evaluate_drone_point_suitability(self, point_info):
+        """
+        评估无人机起降点的适用性（规则引擎）
+        """
+        elevation = point_info['elevation']
+        slope = point_info['slope']
+        local_avg_slope = point_info['local_avg_slope']
+        local_max_slope = point_info['local_max_slope']
+        
+        suitability_score = 100
+        issues = []
+        
+        if slope > 2.0:
+            suitability_score -= 15
+            issues.append(f"该点坡度较大（{slope:.2f}），可能影响起降稳定性")
+        if slope > 5.0:
+            suitability_score -= 30
+            issues.append(f"该点坡度过大（{slope:.2f}），不适合作为起降点")
+        
+        if local_avg_slope > 3.0:
+            suitability_score -= 10
+            issues.append(f"周边区域平均坡度较大（{local_avg_slope:.2f}）")
+        
+        if local_max_slope > 10.0:
+            suitability_score -= 15
+            issues.append(f"周边存在陡坡（最大{local_max_slope:.2f}），需注意飞行安全")
+        
+        if elevation > 4000:
+            suitability_score -= 25
+            issues.append(f"高海拔地区（{elevation:.0f}米），空气稀薄，无人机性能下降")
+        elif elevation > 2500:
+            suitability_score -= 10
+            issues.append(f"较高海拔（{elevation:.0f}米），注意电池续航减少")
+        
+        return {
+            'score': max(0, min(100, int(suitability_score))),
+            'issues': issues
+        }
+    
+    def _generate_drone_point_base_analysis(self, lat, lng, point_info, location_info, radius_km, suitability):
+        """
+        生成无人机定点分析的基础报告
+        """
+        score = suitability['score']
+        issues = suitability['issues']
+        
+        if score >= 85:
+            level = "非常适合"
+        elif score >= 60:
+            level = "比较适合"
+        elif score >= 40:
+            level = "一般"
+        elif score >= 20:
+            level = "不太适合"
+        else:
+            level = "不适合"
+        
+        analysis = f"""
+{'='*60}
+            无人机起降点评估报告（定点分析）
+{'='*60}
+
+【选点位置】
+纬度: {lat:.6f}°N
+经度: {lng:.6f}°E
+地理位置: {location_info['region']}
+
+【选点地形数据】
+海拔高度: {point_info['elevation']:.1f} 米
+该点坡度: {point_info['slope']:.4f}
+
+【周边区域数据】
+局部最低海拔: {point_info['local_min_elev']:.1f} 米
+局部最高海拔: {point_info['local_max_elev']:.1f} 米
+局部平均海拔: {point_info['local_avg_elev']:.1f} 米
+局部平均坡度: {point_info['local_avg_slope']:.4f}
+局部最大坡度: {point_info['local_max_slope']:.4f}
+
+【适用性评估】
+综合评分: {score} 分
+评估等级: {level}
+
+【潜在问题】
+"""
+        
+        if issues:
+            for i, issue in enumerate(issues, 1):
+                analysis += f"{i}. {issue}\n"
+        else:
+            analysis += "该点地形条件良好，未发现明显问题。\n"
+        
+        analysis += f"""
+【建议事项】
+1. 起降前进行现场勘察，确认地面实际平整度
+2. 检查周围是否有高压线、高层建筑等障碍物
+3. 确认风速和气象条件（风速>10m/s建议不飞行）
+4. 遵守当地无人机飞行管理规定，远离机场和人口密集区
+5. 注意该点周边地形，评估起降航线的安全性
+
+{'='*60}
+【说明】
+此评估基于选点的地形数据自动生成。
+配置LLM API密钥可获得更详细的AI智能分析。
+{'='*60}
+"""
+        
+        return analysis
+    
+    def _ai_drone_point_analysis(self, lat, lng, point_info, location_info, radius_km, suitability, base_analysis, terrain_image=None):
+        """
+        AI增强的无人机定点分析
+        """
+        score = suitability['score']
+        issues = suitability['issues']
+        
+        prompt = f"""
+你是一位资深的无人机飞行专家和地形分析师。请根据以下定点数据，对用户选择的具体位置进行无人机起降适用性评估。
+
+【选点位置】
+- 坐标: {lat:.6f}°N, {lng:.6f}°E
+- 区域: {location_info['region']}
+- 气候: {location_info['climate']}
+- 地质背景: {location_info['geological_context']}
+
+【选点详细数据】
+- 该点海拔: {point_info['elevation']:.1f} 米
+- 该点坡度: {point_info['slope']:.4f}（坡度<5通常适合多旋翼起降）
+
+【周边局部区域数据】
+- 局部海拔范围: {point_info['local_min_elev']:.1f}m ~ {point_info['local_max_elev']:.1f}m
+- 局部平均海拔: {point_info['local_avg_elev']:.1f}m
+- 局部平均坡度: {point_info['local_avg_slope']:.4f}
+- 局部最大坡度: {point_info['local_max_slope']:.4f}
+
+【基础评估】
+- 综合评分: {score} 分（满分100）
+- 识别的潜在问题: {issues if issues else '无'}
+
+请提供以下方面的专业分析：
+
+1. 【总体评估】
+   - 这个具体位置是否适合作为无人机起降点？
+   - 适合哪些类型的无人机（多旋翼/固定翼/垂直起降）？
+   - 给出1-100的适用性评分和理由
+
+2. 【地形详细分析】
+   - 该点坡度对起降的具体影响
+   - 周边地形是否会对飞行安全构成威胁
+   - 是否存在视线遮挡或障碍物风险
+
+3. 【海拔影响评估】
+   - 当前海拔对无人机性能的具体影响
+   - 电池续航可能减少的百分比估算
+   - 需要特别注意的操作事项
+
+4. 【操作建议】
+   - 起降时的具体注意事项
+   - 建议的飞行高度和航线规划
+   - 应急预案建议
+
+5. 【替代建议】
+   - 如果该点不太适合，建议在周边哪些区域寻找替代点
+   - 什么样的地形特征更适合起降
+
+请用中文回答，要求：
+- 专业但实用，符合中国实际
+- 结合具体数据，避免笼统判断
+- 提供可操作的建议
+- 总字数控制在800-1200字
+"""
+        
+        try:
+            messages = [
+                {
+                    "role": "system",
+                    "content": "你是一位资深的无人机飞行专家、地形分析师和安全顾问。你精通不同类型无人机的飞行特性、地形对飞行的影响，以及无人机操作的最佳实践和安全规范。"
+                },
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ]
+            
+            if terrain_image:
+                base64_image = self._image_to_base64(terrain_image)
+                if base64_image:
+                    messages[1]['content'] = [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/png;base64,{base64_image}"
+                            }
+                        }
+                    ]
+            
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            ai_analysis = response.choices[0].message.content
+            
+            full_analysis = f"""
+{'='*60}
+        无人机起降点评估报告（AI智能分析-定点）
+{'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+
+【选点位置】
+纬度: {lat:.6f}°N
+经度: {lng:.6f}°E
+地理位置: {location_info['region']}
+
+{'='*60}
+                    AI分析结果
+{'='*60}
+
+{ai_analysis}
+
+{'='*60}
+【基础评估摘要】
+综合评分: {score} 分
+该点海拔: {point_info['elevation']:.1f}m | 该点坡度: {point_info['slope']:.4f}
+局部平均坡度: {point_info['local_avg_slope']:.4f}
+
+【数据来源说明】
+本报告基于选点的地形高程数据生成，AI分析提供专业解读。
+{'='*60}
+"""
+            
+            return full_analysis
+            
+        except Exception as e:
+            print(f"AI无人机定点分析请求失败: {e}")
+            return base_analysis
+    
+    def analyze_construction_point(self, elevation_grid, bounds, radius_km, lat, lng, point_info, construction_type):
+        """
+        定点分析：建筑选址评估
+        分析用户在地图上选择的具体点是否适合建筑选址
+        """
+        location_info = self._get_location_info(lat, lng)
+        
+        suitability_score = self._evaluate_construction_point_suitability(point_info, construction_type)
+        
+        base_analysis = self._generate_construction_point_base_analysis(
+            lat, lng, point_info, location_info, radius_km, construction_type, suitability_score
+        )
+        
+        if not self.client:
+            return base_analysis
+        
+        try:
+            return self._ai_construction_point_analysis(
+                lat, lng, point_info, location_info, radius_km, construction_type, suitability_score,
+                base_analysis
+            )
+        except Exception as e:
+            print(f"AI建筑定点分析失败: {e}")
+            return base_analysis
+    
+    def _evaluate_construction_point_suitability(self, point_info, construction_type):
+        """
+        评估建筑选址点的适用性（规则引擎）
+        """
+        elevation = point_info['elevation']
+        slope = point_info['slope']
+        local_avg_slope = point_info['local_avg_slope']
+        local_max_slope = point_info['local_max_slope']
+        
+        suitability_score = 100
+        issues = []
+        
+        slope_thresholds = {
+            'residential': (1.0, 3.0),
+            'commercial': (0.8, 2.5),
+            'industrial': (0.8, 2.0),
+            'infrastructure': (1.5, 4.0),
+            'agricultural': (2.0, 5.0),
+            'general': (1.2, 3.5)
+        }
+        
+        low_slope, high_slope = slope_thresholds.get(construction_type, slope_thresholds['general'])
+        
+        if slope > low_slope:
+            suitability_score -= 10
+            issues.append(f"该点坡度（{slope:.2f}）可能增加建设成本")
+        if slope > high_slope:
+            suitability_score -= 25
+            issues.append(f"该点坡度较大（{slope:.2f}），需要较多场地平整工作")
+        
+        if local_avg_slope > low_slope + 1.0:
+            suitability_score -= 10
+            issues.append(f"周边区域平均坡度较大（{local_avg_slope:.2f}），场地规划较复杂")
+        
+        if local_max_slope > 10.0:
+            suitability_score -= 15
+            issues.append(f"周边存在陡坡（最大{local_max_slope:.2f}），可能存在地质风险")
+        
+        if elevation > 3000:
+            suitability_score -= 20
+            issues.append(f"高海拔地区（{elevation:.0f}米），需考虑高寒气候和材料适应性")
+        elif elevation > 2000:
+            suitability_score -= 8
+            issues.append(f"较高海拔（{elevation:.0f}米），注意气候影响")
+        
+        return {
+            'score': max(0, min(100, int(suitability_score))),
+            'issues': issues
+        }
+    
+    def _generate_construction_point_base_analysis(self, lat, lng, point_info, location_info, radius_km, construction_type, suitability):
+        """
+        生成建筑定点分析的基础报告
+        """
+        construction_types = {
+            'general': '一般建筑',
+            'residential': '住宅建筑',
+            'commercial': '商业建筑',
+            'industrial': '工业建筑',
+            'infrastructure': '基础设施',
+            'agricultural': '农业设施'
+        }
+        type_name = construction_types.get(construction_type, '一般建筑')
+        
+        score = suitability['score']
+        issues = suitability['issues']
+        
+        if score >= 85:
+            level = "非常适合"
+        elif score >= 70:
+            level = "比较适合"
+        elif score >= 50:
+            level = "一般"
+        elif score >= 30:
+            level = "需要特殊规划"
+        else:
+            level = "不适合"
+        
+        analysis = f"""
+{'='*60}
+            建筑选址评估报告（定点分析）
+{'='*60}
+
+【选点位置】
+纬度: {lat:.6f}°N
+经度: {lng:.6f}°E
+地理位置: {location_info['region']}
+建筑类型: {type_name}
+
+【选点地形数据】
+海拔高度: {point_info['elevation']:.1f} 米
+该点坡度: {point_info['slope']:.4f}
+
+【周边区域数据】
+局部最低海拔: {point_info['local_min_elev']:.1f} 米
+局部最高海拔: {point_info['local_max_elev']:.1f} 米
+局部平均海拔: {point_info['local_avg_elev']:.1f} 米
+局部平均坡度: {point_info['local_avg_slope']:.4f}
+局部最大坡度: {point_info['local_max_slope']:.4f}
+
+【适用性评估】
+综合评分: {score} 分
+评估等级: {level}
+
+【潜在问题】
+"""
+        
+        if issues:
+            for i, issue in enumerate(issues, 1):
+                analysis += f"{i}. {issue}\n"
+        else:
+            analysis += "该点地形条件良好，未发现明显问题。\n"
+        
+        analysis += f"""
+【建议事项】
+1. 进行详细的工程地质勘察，确认地基承载力
+2. 评估场地稳定性和可能的地质灾害风险
+3. 考虑防洪标准和排水系统规划
+4. 进行竖向设计，合理利用地形高差
+5. 遵守当地城乡规划和建筑规范
+6. 评估周边地形对施工和交通的影响
+
+{'='*60}
+【说明】
+此评估基于选点的地形数据自动生成。
+配置LLM API密钥可获得更详细的AI智能分析。
+{'='*60}
+"""
+        
+        return analysis
+    
+    def _ai_construction_point_analysis(self, lat, lng, point_info, location_info, radius_km, construction_type, suitability, base_analysis):
+        """
+        AI增强的建筑定点分析
+        """
+        construction_types = {
+            'general': '一般建筑',
+            'residential': '住宅建筑',
+            'commercial': '商业建筑',
+            'industrial': '工业建筑',
+            'infrastructure': '基础设施',
+            'agricultural': '农业设施'
+        }
+        type_name = construction_types.get(construction_type, '一般建筑')
+        
+        score = suitability['score']
+        issues = suitability['issues']
+        
+        prompt = f"""
+你是一位资深的城市规划师、土木工程师和建筑选址专家。请根据以下定点数据，对用户选择的具体位置进行{type_name}选址适用性评估。
+
+【选点位置】
+- 坐标: {lat:.6f}°N, {lng:.6f}°E
+- 区域: {location_info['region']}
+- 气候: {location_info['climate']}
+- 地质背景: {location_info['geological_context']}
+
+【选点详细数据】
+- 该点海拔: {point_info['elevation']:.1f} 米
+- 该点坡度: {point_info['slope']:.4f}（坡度<1基本无影响，1-3轻微增加成本，>3才显著）
+
+【周边局部区域数据】
+- 局部海拔范围: {point_info['local_min_elev']:.1f}m ~ {point_info['local_max_elev']:.1f}m
+- 局部平均海拔: {point_info['local_avg_elev']:.1f}m
+- 局部平均坡度: {point_info['local_avg_slope']:.4f}
+- 局部最大坡度: {point_info['local_max_slope']:.4f}
+
+【建筑类型】{type_name}
+
+【基础评估】
+- 综合评分: {score} 分（满分100）
+- 识别的潜在问题: {issues if issues else '无'}
+
+请提供以下方面的专业分析：
+
+1. 【总体评估】
+   - 这个具体位置是否适合{type_name}建设？
+   - 给出1-100的适用性评分和理由
+   - 主要优势和劣势
+
+2. 【地形影响分析】
+   - 该点坡度对建设成本的具体影响估算（坡度<1通常增加<5%，1-3增加5-15%）
+   - 周边地形对场地规划的要求
+   - 竖向设计的建议方案
+
+3. 【海拔影响评估】
+   - 当前海拔对建筑设计的具体影响
+   - 材料选择建议
+   - 施工季节安排建议
+
+4. 【工程建议】
+   - 地基处理的建议方案
+   - 场地平整的工程量估算
+   - 排水系统设计建议
+
+5. 【风险评估】
+   - 可能的地质灾害风险（结合区域特征）
+   - 气候相关风险
+   - 环境保护要求
+
+6. 【成本估算参考】
+   - 与平坦地区相比的成本差异百分比
+   - 主要额外成本项
+
+请用中文回答，要求：
+- 专业但实用，符合中国实际
+- 结合具体数据，避免笼统判断
+- 提供可操作的建议
+- 总字数控制在800-1200字
+"""
+        
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "你是一位资深的城市规划师、土木工程师和建筑选址专家。你精通地形对建筑的影响、地基工程、场地规划和成本估算。"
+                    },
+                    {
+                        "role": "user",
+                        "content": prompt
+                    }
+                ],
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            ai_analysis = response.choices[0].message.content
+            
+            full_analysis = f"""
+{'='*60}
+        建筑选址评估报告（AI智能分析-定点）
+{'='*60}
+
+【LLM配置】
+提供商: {self.provider}
+模型: {self.model}
+
+【选点位置】
+纬度: {lat:.6f}°N
+经度: {lng:.6f}°E
+地理位置: {location_info['region']}
+建筑类型: {type_name}
+
+{'='*60}
+                    AI分析结果
+{'='*60}
+
+{ai_analysis}
+
+{'='*60}
+【基础评估摘要】
+综合评分: {score} 分
+该点海拔: {point_info['elevation']:.1f}m | 该点坡度: {point_info['slope']:.4f}
+局部平均坡度: {point_info['local_avg_slope']:.4f}
+
+【数据来源说明】
+本报告基于选点的地形高程数据生成，AI分析提供专业解读。
+{'='*60}
+"""
+            
+            return full_analysis
+            
+        except Exception as e:
+            print(f"AI建筑定点分析请求失败: {e}")
+            return base_analysis
+    
     def generate_context_summary(self, result_data):
         """
         从结果数据生成上下文摘要，用于问答
