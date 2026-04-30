@@ -2613,7 +2613,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             document.getElementById('coordDisplay').style.display = 'none';
         }
         
-        function handleMapClick(event) {
+        async function handleMapClick(event) {
             if (!clickMode && !pathPlanningMode && !singlePointMode) return;
             
             const coord = pixelToCoord(event.clientX, event.clientY);
@@ -2673,9 +2673,10 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 `;
                 
                 const taskId = window.location.pathname.split('/').pop();
-                analyzeDronePoint(taskId, coord.lat, coord.lng);
                 
                 exitAllSelectionModes();
+                
+                await analyzeDronePoint(taskId, coord.lat, coord.lng);
                 
             } else if (clickMode === 'auto_construction' || singlePointMode === 'construction') {
                 clearSelectedPoints();
@@ -2693,9 +2694,10 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 const taskId = window.location.pathname.split('/').pop();
                 const constructionType = document.getElementById('constructionType').value;
-                analyzeConstructionPoint(taskId, coord.lat, coord.lng, constructionType);
                 
                 exitAllSelectionModes();
+                
+                await analyzeConstructionPoint(taskId, coord.lat, coord.lng, constructionType);
                 
             } else if (clickMode === 'path_start') {
                 clearSelectedPoints();
