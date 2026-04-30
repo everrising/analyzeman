@@ -1816,6 +1816,10 @@
         let currentZoom = 1;
         let originalScale = null;
         let selectedPoints = [];
+        let mapImageNaturalWidth = 0;
+        let mapImageNaturalHeight = 0;
+        let mapImageBaseWidth = 0;
+        let mapImageBaseHeight = 0;
         
         async function loadResult() {
             const taskId = window.location.pathname.split('/').pop();
@@ -1874,6 +1878,13 @@
         function updateMapImage() {
             const mapImage = document.getElementById('mapImage');
             if (resultData && resultData.images) {
+                mapImage.onload = function() {
+                    mapImageNaturalWidth = mapImage.naturalWidth;
+                    mapImageNaturalHeight = mapImage.naturalHeight;
+                    mapImageBaseWidth = mapImage.offsetWidth;
+                    mapImageBaseHeight = mapImage.offsetHeight;
+                    updateSelectedPointsPosition();
+                };
                 mapImage.src = resultData.images[currentMapType];
             }
         }
@@ -2504,6 +2515,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
         
         function pixelToCoord(x, y) {
             if (!resultData || !resultData.bounds) return null;
+            if (!mapImageBaseWidth || !mapImageBaseHeight) return null;
             
             const bounds = resultData.bounds;
             const mapImage = document.getElementById('mapImage');
@@ -2512,18 +2524,18 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             const imgRect = mapImage.getBoundingClientRect();
             const wrapperRect = mapWrapper.getBoundingClientRect();
             
-            const imgX = (x - wrapperRect.left + mapWrapper.scrollLeft) / currentZoom;
-            const imgY = (y - wrapperRect.top + mapWrapper.scrollTop) / currentZoom;
+            const imgX_viewport = x - imgRect.left + mapWrapper.scrollLeft;
+            const imgY_viewport = y - imgRect.top + mapWrapper.scrollTop;
             
-            const imgWidth = imgRect.width / currentZoom;
-            const imgHeight = imgRect.height / currentZoom;
+            const imgX = imgX_viewport / currentZoom;
+            const imgY = imgY_viewport / currentZoom;
             
-            if (imgX < 0 || imgX > imgWidth || imgY < 0 || imgY > imgHeight) {
+            if (imgX < 0 || imgX > mapImageBaseWidth || imgY < 0 || imgY > mapImageBaseHeight) {
                 return null;
             }
             
-            const latRatio = 1 - (imgY / imgHeight);
-            const lngRatio = imgX / imgWidth;
+            const latRatio = 1 - (imgY / mapImageBaseHeight);
+            const lngRatio = imgX / mapImageBaseWidth;
             
             const lat = bounds.min_lat + (bounds.max_lat - bounds.min_lat) * latRatio;
             const lng = bounds.min_lng + (bounds.max_lng - bounds.min_lng) * lngRatio;
@@ -2533,19 +2545,18 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
         
         function coordToPixel(lat, lng) {
             if (!resultData || !resultData.bounds) return null;
+            if (!mapImageBaseWidth || !mapImageBaseHeight) return null;
             
             const bounds = resultData.bounds;
-            const mapImage = document.getElementById('mapImage');
-            
-            const imgRect = mapImage.getBoundingClientRect();
-            const imgWidth = imgRect.width / currentZoom;
-            const imgHeight = imgRect.height / currentZoom;
             
             const latRatio = (lat - bounds.min_lat) / (bounds.max_lat - bounds.min_lat);
             const lngRatio = (lng - bounds.min_lng) / (bounds.max_lng - bounds.min_lng);
             
-            const x = lngRatio * imgWidth * currentZoom;
-            const y = (1 - latRatio) * imgHeight * currentZoom;
+            const scaledWidth = mapImageBaseWidth * currentZoom;
+            const scaledHeight = mapImageBaseHeight * currentZoom;
+            
+            const x = lngRatio * scaledWidth;
+            const y = (1 - latRatio) * scaledHeight;
             
             return { x, y };
         }
