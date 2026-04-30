@@ -1033,6 +1033,200 @@
             color: #333;
         }
         
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 10000;
+            animation: fadeIn 0.3s ease;
+        }
+        
+        .modal-overlay.active {
+            display: flex;
+        }
+        
+        .modal-container {
+            background: white;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 800px;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            animation: slideUp 0.3s ease;
+        }
+        
+        .modal-header {
+            padding: 20px 25px;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            border-radius: 16px 16px 0 0;
+        }
+        
+        .modal-title {
+            font-size: 1.3em;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .modal-close-btn {
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: white;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+        
+        .modal-close-btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+        
+        .modal-body {
+            padding: 25px;
+            overflow-y: auto;
+            flex: 1;
+            max-height: 60vh;
+        }
+        
+        .modal-footer {
+            padding: 15px 25px;
+            border-top: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            background: #f8f9fa;
+            border-radius: 0 0 16px 16px;
+        }
+        
+        .modal-secondary-btn {
+            padding: 10px 20px;
+            background: white;
+            border: 2px solid #667eea;
+            color: #667eea;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+        
+        .modal-secondary-btn:hover {
+            background: #f5f7fa;
+        }
+        
+        .modal-primary-btn {
+            padding: 10px 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+        
+        .modal-primary-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+        
+        .modal-content {
+            line-height: 1.8;
+            color: #333;
+            white-space: pre-line;
+            font-size: 14px;
+        }
+        
+        .modal-loading {
+            text-align: center;
+            padding: 40px;
+        }
+        
+        .modal-loading .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+        }
+        
+        .modal-loading p {
+            margin-top: 20px;
+            color: #666;
+        }
+        
+        .modal-error {
+            background: #fff0f0;
+            border: 1px solid #ffcccc;
+            color: #cc0000;
+            padding: 15px 20px;
+            border-radius: 8px;
+        }
+        
+        .point-info-modal {
+            background: #f0f7ff;
+            border-left: 4px solid #667eea;
+            padding: 12px 16px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 15px;
+        }
+        
+        .point-info-modal .info-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+        }
+        
+        .point-info-modal .info-row:last-child {
+            margin-bottom: 0;
+        }
+        
+        .point-info-modal .info-label {
+            color: #666;
+            font-weight: 500;
+        }
+        
+        .point-info-modal .info-value {
+            color: #1e3c72;
+            font-weight: 600;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
         @media (max-width: 768px) {
             .header {
                 padding: 15px 20px;
@@ -1051,6 +1245,20 @@
             
             .map-tabs {
                 justify-content: center;
+            }
+            
+            .modal-container {
+                width: 95%;
+                max-height: 90vh;
+                margin: 10px;
+            }
+            
+            .modal-header {
+                padding: 15px 20px;
+            }
+            
+            .modal-body {
+                padding: 20px;
             }
         }
     </style>
@@ -1188,6 +1396,9 @@
                     </button>
                     <button class="analysis-tab-btn" onclick="switchAnalysisTab('construction')">
                         🏗️ 建筑选址
+                    </button>
+                    <button class="analysis-tab-btn" onclick="switchAnalysisTab('comprehensive')">
+                        📋 综合分析
                     </button>
                     <button class="analysis-tab-btn" onclick="switchAnalysisTab('image')">
                         🖼️ 图像分析
@@ -1446,6 +1657,67 @@
                     <div class="analysis-result" id="constructionResult">
                         <div class="analysis-result-content" id="constructionAnalysisContent">
                             选择建筑类型和分析方式开始评估建筑选址条件。
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="comprehensiveAnalysis" class="analysis-result">
+                    <div class="analysis-tool-header">
+                        <div class="analysis-tool-title">📋 综合分析</div>
+                        <div class="quick-actions">
+                            <button class="action-btn" onclick="initComprehensiveSelectionMode()">
+                                📍 地图选点综合分析
+                            </button>
+                            <button class="action-btn secondary" onclick="analyzeComprehensiveArea()">
+                                🌐 全区域综合分析
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="map-selection-guide" id="comprehensiveSelectionGuide">
+                        <div class="guide-title">📍 综合分析选点模式</div>
+                        <div class="guide-steps">
+                            请在上方地图上<strong>点击选择一个点</strong>，系统将同时进行无人机起降和建筑选址的综合分析
+                        </div>
+                    </div>
+                    
+                    <div class="selection-status" id="comprehensiveSelectionStatus">
+                        <div class="status-text" id="comprehensiveSelectionText">已选择的分析点：</div>
+                        <div class="selected-points" id="comprehensiveSelectedPoints">
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 15px;">
+                        <div style="margin-bottom: 8px; color: #666; font-size: 14px;">
+                            <strong>选择建筑类型（用于建筑选址分析）：</strong>
+                        </div>
+                        <select class="construction-select" id="comprehensiveConstructionType" style="min-width: 200px;">
+                            <option value="general">一般建筑</option>
+                            <option value="residential">住宅建筑</option>
+                            <option value="commercial">商业建筑</option>
+                            <option value="industrial">工业建筑</option>
+                            <option value="infrastructure">基础设施</option>
+                            <option value="agricultural">农业设施</option>
+                        </select>
+                    </div>
+                    
+                    <div style="margin-bottom: 15px; color: #666; font-size: 14px;">
+                        <strong>分析说明：</strong><br>
+                        • <strong>地图选点综合分析</strong>：在地图上点击具体位置，同时分析该点的无人机起降条件和建筑选址条件，并给出综合评估建议<br>
+                        • <strong>全区域综合分析</strong>：对整个区域进行综合评估，包括地形特点、无人机适用性、建筑选址建议等
+                    </div>
+                    
+                    <div class="analysis-loading" id="comprehensiveLoading">
+                        <div class="spinner" style="width: 40px; height: 40px;"></div>
+                        <p style="margin-top: 15px; color: #666;">正在进行综合分析...</p>
+                    </div>
+                    <div class="analysis-result" id="comprehensiveResult">
+                        <div class="analysis-result-content" id="comprehensiveAnalysisContent">
+                            选择分析方式开始综合评估。<br><br>
+                            <strong>综合分析内容：</strong><br>
+                            • 无人机起降条件评估<br>
+                            • 建筑选址适宜性分析<br>
+                            • 综合总结与建议
                         </div>
                     </div>
                 </div>
@@ -1770,6 +2042,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                     (tab === 'path' && btnText.includes('路径规划')) ||
                     (tab === 'drone' && btnText.includes('无人机起降')) ||
                     (tab === 'construction' && btnText.includes('建筑选址')) ||
+                    (tab === 'comprehensive' && btnText.includes('综合分析')) ||
                     (tab === 'image' && btnText.includes('图像分析'))) {
                     btn.classList.add('active');
                 }
@@ -1787,9 +2060,80 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 document.getElementById('droneAnalysis').classList.add('active');
             } else if (tab === 'construction') {
                 document.getElementById('constructionAnalysis').classList.add('active');
+            } else if (tab === 'comprehensive') {
+                document.getElementById('comprehensiveAnalysis').classList.add('active');
             } else if (tab === 'image') {
                 document.getElementById('imageAnalysis').classList.add('active');
             }
+        }
+        
+        function openModal(title, showLoading = true) {
+            const modal = document.getElementById('analysisModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalLoading = document.getElementById('modalLoading');
+            const modalContent = document.getElementById('modalContent');
+            
+            modalTitle.textContent = title;
+            
+            if (showLoading) {
+                modalLoading.style.display = 'block';
+                modalContent.style.display = 'none';
+            } else {
+                modalLoading.style.display = 'none';
+                modalContent.style.display = 'block';
+            }
+            
+            modal.classList.add('active');
+        }
+        
+        function closeModal() {
+            const modal = document.getElementById('analysisModal');
+            modal.classList.remove('active');
+        }
+        
+        function showModalResult(content, pointInfo = null) {
+            const modalLoading = document.getElementById('modalLoading');
+            const modalContent = document.getElementById('modalContent');
+            
+            modalLoading.style.display = 'none';
+            modalContent.style.display = 'block';
+            
+            let html = '';
+            
+            if (pointInfo) {
+                html += '<div class="point-info-modal">';
+                for (const [key, value] of Object.entries(pointInfo)) {
+                    html += `<div class="info-row"><span class="info-label">${key}</span><span class="info-value">${value}</span></div>`;
+                }
+                html += '</div>';
+            }
+            
+            html += `<div class="modal-content">${content}</div>`;
+            
+            modalContent.innerHTML = html;
+        }
+        
+        function showModalError(message) {
+            const modalLoading = document.getElementById('modalLoading');
+            const modalContent = document.getElementById('modalContent');
+            
+            modalLoading.style.display = 'none';
+            modalContent.style.display = 'block';
+            
+            modalContent.innerHTML = `<div class="modal-error">❌ ${message}</div>`;
+        }
+        
+        function formatPointInfoForModal(pointInfo, lat, lng) {
+            if (!pointInfo) return null;
+            
+            const info = {};
+            info['📍 坐标'] = `${lat.toFixed(4)}°, ${lng.toFixed(4)}°`;
+            info['⬆️ 海拔'] = `${pointInfo.elevation?.toFixed(1) || '--'} m`;
+            info['📐 坡度'] = `${pointInfo.slope?.toFixed(2) || '--'}°`;
+            info['📊 平均坡度'] = `${pointInfo.local_avg_slope?.toFixed(2) || '--'}°`;
+            info['📈 最大坡度'] = `${pointInfo.local_max_slope?.toFixed(2) || '--'}°`;
+            
+            return info;
         }
         
         let currentTaskId = null;
@@ -1833,14 +2177,8 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
         
         async function analyzeDroneLanding() {
             const taskId = window.location.pathname.split('/').pop();
-            const analyzeBtn = document.getElementById('analyzeDroneBtn');
-            const loading = document.getElementById('droneLoading');
-            const result = document.getElementById('droneResult');
             
-            analyzeBtn.disabled = true;
-            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
-            loading.classList.add('active');
-            result.classList.remove('active');
+            openModal('🚁 无人机起降分析结果');
             
             try {
                 const response = await fetch('/api/analyze/drone-landing', {
@@ -1855,37 +2193,35 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 const data = await response.json();
                 
-                loading.classList.remove('active');
-                result.classList.add('active');
-                
                 if (data.success) {
                     document.getElementById('droneAnalysisContent').textContent = data.analysis;
+                    showModalResult(data.analysis);
                 } else {
                     document.getElementById('droneAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
                 }
                 
             } catch (error) {
-                loading.classList.remove('active');
-                result.classList.add('active');
                 document.getElementById('droneAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
                 console.error('无人机分析失败:', error);
-            } finally {
-                analyzeBtn.disabled = false;
-                analyzeBtn.innerHTML = '🔍 重新分析';
             }
         }
         
         async function analyzeConstruction() {
             const taskId = window.location.pathname.split('/').pop();
             const constructionType = document.getElementById('constructionType').value;
-            const analyzeBtn = document.getElementById('analyzeConstructionBtn');
-            const loading = document.getElementById('constructionLoading');
-            const result = document.getElementById('constructionResult');
             
-            analyzeBtn.disabled = true;
-            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
-            loading.classList.add('active');
-            result.classList.remove('active');
+            const typeNames = {
+                'general': '一般建筑',
+                'residential': '住宅建筑',
+                'commercial': '商业建筑',
+                'industrial': '工业建筑',
+                'infrastructure': '基础设施',
+                'agricultural': '农业设施'
+            };
+            
+            openModal(`🏗️ ${typeNames[constructionType] || '建筑'}选址分析结果`);
             
             try {
                 const response = await fetch('/api/analyze/construction', {
@@ -1901,23 +2237,18 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 const data = await response.json();
                 
-                loading.classList.remove('active');
-                result.classList.add('active');
-                
                 if (data.success) {
                     document.getElementById('constructionAnalysisContent').textContent = data.analysis;
+                    showModalResult(data.analysis);
                 } else {
                     document.getElementById('constructionAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
                 }
                 
             } catch (error) {
-                loading.classList.remove('active');
-                result.classList.add('active');
                 document.getElementById('constructionAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
                 console.error('建筑选址分析失败:', error);
-            } finally {
-                analyzeBtn.disabled = false;
-                analyzeBtn.innerHTML = '🔍 重新分析';
             }
         }
         
@@ -2385,14 +2716,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
         }
         
         async function analyzeDronePoint(taskId, lat, lng) {
-            const loading = document.getElementById('droneLoading');
-            const result = document.getElementById('droneResult');
-            const analyzeBtn = document.getElementById('analyzeDroneBtn');
-            
-            analyzeBtn.disabled = true;
-            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
-            loading.classList.add('active');
-            result.classList.remove('active');
+            openModal('🚁 无人机起降定点分析结果');
             
             try {
                 const response = await fetch('/api/analyze/drone-landing-point', {
@@ -2409,35 +2733,33 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 const data = await response.json();
                 
-                loading.classList.remove('active');
-                result.classList.add('active');
-                
                 if (data.success) {
                     document.getElementById('droneAnalysisContent').textContent = data.analysis;
+                    const modalPointInfo = formatPointInfoForModal(data.point_info, lat, lng);
+                    showModalResult(data.analysis, modalPointInfo);
                 } else {
                     document.getElementById('droneAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
                 }
                 
             } catch (error) {
-                loading.classList.remove('active');
-                result.classList.add('active');
                 document.getElementById('droneAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
                 console.error('无人机选点分析失败:', error);
-            } finally {
-                analyzeBtn.disabled = false;
-                analyzeBtn.innerHTML = '🔍 分析整个区域';
             }
         }
         
         async function analyzeConstructionPoint(taskId, lat, lng, constructionType) {
-            const loading = document.getElementById('constructionLoading');
-            const result = document.getElementById('constructionResult');
-            const analyzeBtn = document.getElementById('analyzeConstructionBtn');
+            const typeNames = {
+                'general': '一般建筑',
+                'residential': '住宅建筑',
+                'commercial': '商业建筑',
+                'industrial': '工业建筑',
+                'infrastructure': '基础设施',
+                'agricultural': '农业设施'
+            };
             
-            analyzeBtn.disabled = true;
-            analyzeBtn.innerHTML = '<span class="mini-spinner"></span> 分析中...';
-            loading.classList.add('active');
-            result.classList.remove('active');
+            openModal(`🏗️ ${typeNames[constructionType] || '建筑'}选址定点分析结果`);
             
             try {
                 const response = await fetch('/api/analyze/construction-point', {
@@ -2455,23 +2777,19 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 const data = await response.json();
                 
-                loading.classList.remove('active');
-                result.classList.add('active');
-                
                 if (data.success) {
                     document.getElementById('constructionAnalysisContent').textContent = data.analysis;
+                    const modalPointInfo = formatPointInfoForModal(data.point_info, lat, lng);
+                    showModalResult(data.analysis, modalPointInfo);
                 } else {
                     document.getElementById('constructionAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
                 }
                 
             } catch (error) {
-                loading.classList.remove('active');
-                result.classList.add('active');
                 document.getElementById('constructionAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
                 console.error('建筑选点分析失败:', error);
-            } finally {
-                analyzeBtn.disabled = false;
-                analyzeBtn.innerHTML = '🔍 分析整个区域';
             }
         }
         
@@ -2588,6 +2906,26 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             clearSelectedPoints();
         }
         
+        function initComprehensiveSelectionMode() {
+            if (!resultData) {
+                alert('请等待地图数据加载完成');
+                return;
+            }
+            
+            singlePointMode = 'comprehensive';
+            clickMode = 'auto_comprehensive';
+            
+            const mapWrapper = document.getElementById('mapWrapper');
+            const guide = document.getElementById('comprehensiveSelectionGuide');
+            const selectionStatus = document.getElementById('comprehensiveSelectionStatus');
+            
+            mapWrapper.classList.add('interactive');
+            guide.classList.add('active');
+            selectionStatus.classList.remove('active');
+            
+            clearSelectedPoints();
+        }
+        
         function exitAllSelectionModes() {
             pathPlanningMode = false;
             pathStartPoint = null;
@@ -2603,14 +2941,93 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             document.getElementById('pathSelectionGuide').classList.remove('active');
             document.getElementById('droneSelectionGuide').classList.remove('active');
             document.getElementById('constructionSelectionGuide').classList.remove('active');
+            document.getElementById('comprehensiveSelectionGuide').classList.remove('active');
             
             document.getElementById('pathStepIndicators').style.display = 'none';
             
             document.getElementById('pathSelectionStatus').classList.remove('active');
             document.getElementById('droneSelectionStatus').classList.remove('active');
             document.getElementById('constructionSelectionStatus').classList.remove('active');
+            document.getElementById('comprehensiveSelectionStatus').classList.remove('active');
             
             document.getElementById('coordDisplay').style.display = 'none';
+        }
+        
+        async function analyzeComprehensiveArea() {
+            const taskId = window.location.pathname.split('/').pop();
+            
+            openModal('📋 全区域综合分析结果');
+            
+            try {
+                const response = await fetch('/api/analyze/comprehensive', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: taskId
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    document.getElementById('comprehensiveAnalysisContent').textContent = data.analysis;
+                    showModalResult(data.analysis);
+                } else {
+                    document.getElementById('comprehensiveAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
+                }
+                
+            } catch (error) {
+                document.getElementById('comprehensiveAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
+                console.error('综合分析失败:', error);
+            }
+        }
+        
+        async function analyzeComprehensivePoint(taskId, lat, lng, constructionType) {
+            const typeNames = {
+                'general': '一般建筑',
+                'residential': '住宅建筑',
+                'commercial': '商业建筑',
+                'industrial': '工业建筑',
+                'infrastructure': '基础设施',
+                'agricultural': '农业设施'
+            };
+            
+            openModal(`📋 定点综合分析结果`);
+            
+            try {
+                const response = await fetch('/api/analyze/comprehensive-point', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        task_id: taskId,
+                        lat: lat,
+                        lng: lng,
+                        construction_type: constructionType
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    document.getElementById('comprehensiveAnalysisContent').textContent = data.analysis;
+                    const modalPointInfo = formatPointInfoForModal(data.point_info, lat, lng);
+                    showModalResult(data.analysis, modalPointInfo);
+                } else {
+                    document.getElementById('comprehensiveAnalysisContent').textContent = '分析失败: ' + data.message;
+                    showModalError(data.message || '分析失败');
+                }
+                
+            } catch (error) {
+                document.getElementById('comprehensiveAnalysisContent').textContent = '网络请求失败，请稍后重试。';
+                showModalError('网络请求失败，请稍后重试。');
+                console.error('综合选点分析失败:', error);
+            }
         }
         
         async function handleMapClick(event) {
@@ -2699,6 +3116,27 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 await analyzeConstructionPoint(taskId, coord.lat, coord.lng, constructionType);
                 
+            } else if (clickMode === 'auto_comprehensive' || singlePointMode === 'comprehensive') {
+                clearSelectedPoints();
+                addSelectedPoint(coord.lat, coord.lng, 'site');
+                
+                const status = document.getElementById('comprehensiveSelectionStatus');
+                const pointsContainer = document.getElementById('comprehensiveSelectedPoints');
+                status.classList.add('active');
+                pointsContainer.innerHTML = `
+                    <div class="point-info">
+                        <div class="point-label">📍 分析点</div>
+                        <div class="point-coord">${coord.lat.toFixed(4)}°, ${coord.lng.toFixed(4)}°</div>
+                    </div>
+                `;
+                
+                const taskId = window.location.pathname.split('/').pop();
+                const constructionType = document.getElementById('comprehensiveConstructionType').value;
+                
+                exitAllSelectionModes();
+                
+                await analyzeComprehensivePoint(taskId, coord.lat, coord.lng, constructionType);
+                
             } else if (clickMode === 'path_start') {
                 clearSelectedPoints();
                 addSelectedPoint(coord.lat, coord.lng, 'start');
@@ -2780,5 +3218,31 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
         loadConfigStatus();
         loadResult();
     </script>
+    
+    <div class="modal-overlay" id="analysisModal">
+        <div class="modal-container">
+            <div class="modal-header">
+                <div class="modal-title" id="modalTitle">
+                    📊 分析结果
+                </div>
+                <button class="modal-close-btn" onclick="closeModal()">
+                    ×
+                </button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <div class="modal-loading" id="modalLoading">
+                    <div class="spinner"></div>
+                    <p>正在分析中，请稍候...</p>
+                </div>
+                <div id="modalContent" style="display: none;">
+                </div>
+            </div>
+            <div class="modal-footer" id="modalFooter">
+                <button class="modal-primary-btn" onclick="closeModal()">
+                    关闭
+                </button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

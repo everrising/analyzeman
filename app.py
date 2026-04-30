@@ -8,6 +8,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime
 from io import BytesIO
+import numpy as np
 from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
@@ -795,6 +796,249 @@ def analyze_construction_point():
             'message': str(e)
         }), 500
 
+@app.route('/api/analyze/comprehensive', methods=['POST'])
+def analyze_comprehensive():
+    """综合分析：无人机起降 + 建筑选址（全区域）"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'message': '请提供任务ID'
+            })
+        
+        result_data = _load_result_data(task_id)
+        if not result_data:
+            return jsonify({
+                'success': False,
+                'message': '任务不存在或数据已过期'
+            })
+        
+        bounds = result_data.get('bounds', {})
+        radius = result_data.get('radius', 5)
+        
+        if not bounds:
+            lat = result_data.get('center', {}).get('lat', 0)
+            lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(lat, lng, radius)
+        
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=50)
+        
+        terrain_image_path = os.path.join(Config.OUTPUT_DIR, f"{task_id}_terrain.png")
+        terrain_image = terrain_image_path if os.path.exists(terrain_image_path) else None
+        
+        drone_analysis = assistant.analyze_drone_landing_sites(
+            elevation_grid, bounds, radius, terrain_image
+        )
+        
+        construction_analysis = assistant.analyze_construction_suitability(
+            elevation_grid, bounds, radius, 'general'
+        )
+        
+        comprehensive_analysis = f"""
+{'='*60}
+            综合分析报告（全区域）
+{'='*60}
+
+【一、无人机起降区域分析】
+{drone_analysis}
+
+{'='*60}
+
+【二、建筑选址区域分析】
+{construction_analysis}
+
+{'='*60}
+                    综合评估与建议
+{'='*60}
+
+本报告综合了无人机起降分析和建筑选址分析的结果。
+
+【区域特点总结】
+1. 地形特性：该区域的海拔范围、坡度分布、地形起伏程度
+   决定了其在无人机起降和建筑建设方面的适用性。
+
+2. 用途建议：
+   - 适合无人机起降的区域通常具有较低的坡度和平坦的地形
+   - 适合建筑建设的区域需要考虑地基承载力、排水条件等因素
+
+【综合考量要点】
+1. 地形兼容性：某些区域可能同时适合无人机起降和特定类型建筑
+2. 功能分区：建议根据具体需求进行功能分区规划
+3. 基础设施：评估交通、水电等基础设施的可达性
+
+【最终建议】
+- 如需在该区域进行综合开发，建议进行详细的工程勘察
+- 考虑无人机起降点与建筑区域的安全距离
+- 评估当地法规和环保要求
+
+{'='*60}
+【数据来源说明】
+本报告基于地形高程数据生成，结合了无人机起降和建筑选址的双重评估。
+{'='*60}
+"""
+        
+        return jsonify({
+            'success': True,
+            'analysis': comprehensive_analysis,
+            'drone_analysis': drone_analysis,
+            'construction_analysis': construction_analysis
+        })
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
+@app.route('/api/analyze/comprehensive-point', methods=['POST'])
+def analyze_comprehensive_point():
+    """综合分析：无人机起降 + 建筑选址（定点分析）"""
+    try:
+        data = request.json
+        task_id = data.get('task_id', '')
+        lat = float(data.get('lat', 0))
+        lng = float(data.get('lng', 0))
+        construction_type = data.get('construction_type', 'general')
+        
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'message': '请提供任务ID'
+            })
+        
+        result_data = _load_result_data(task_id)
+        if not result_data:
+            return jsonify({
+                'success': False,
+                'message': '任务不存在或数据已过期'
+            })
+        
+        bounds = result_data.get('bounds', {})
+        radius = result_data.get('radius', 5)
+        
+        if not bounds:
+            center_lat = result_data.get('center', {}).get('lat', 0)
+            center_lng = result_data.get('center', {}).get('lng', 0)
+            bounds = fetcher.calculate_bounds(center_lat, center_lng, radius)
+        
+        min_lat, max_lat = bounds['min_lat'], bounds['max_lat']
+        min_lng, max_lng = bounds['min_lng'], bounds['max_lng']
+        
+        if not (min_lat <= lat <= max_lat and min_lng <= lng <= max_lng):
+            return jsonify({
+                'success': False,
+                'message': '选择的点超出当前分析区域范围'
+            })
+        
+        elevation_grid = fetcher.generate_simulated_elevation(bounds, grid_size=100)
+        
+        point_info = _get_point_elevation_info(elevation_grid, bounds, lat, lng)
+        
+        terrain_image_path = os.path.join(Config.OUTPUT_DIR, f"{task_id}_terrain.png")
+        terrain_image = terrain_image_path if os.path.exists(terrain_image_path) else None
+        
+        drone_analysis = assistant.analyze_drone_landing_point(
+            elevation_grid, bounds, radius, lat, lng, point_info, terrain_image
+        )
+        
+        construction_analysis = assistant.analyze_construction_point(
+            elevation_grid, bounds, radius, lat, lng, point_info, construction_type
+        )
+        
+        construction_types = {
+            'general': '一般建筑',
+            'residential': '住宅建筑',
+            'commercial': '商业建筑',
+            'industrial': '工业建筑',
+            'infrastructure': '基础设施',
+            'agricultural': '农业设施'
+        }
+        type_name = construction_types.get(construction_type, '一般建筑')
+        
+        comprehensive_analysis = f"""
+{'='*60}
+            综合分析报告（定点分析）
+{'='*60}
+
+【选点位置】
+纬度: {lat:.6f}°N
+经度: {lng:.6f}°E
+建筑类型: {type_name}
+
+【选点地形数据】
+海拔高度: {point_info['elevation']:.1f} 米
+该点坡度: {point_info['slope']:.4f}
+
+{'='*60}
+
+【一、无人机起降定点分析】
+{drone_analysis}
+
+{'='*60}
+
+【二、建筑选址定点分析】
+{construction_analysis}
+
+{'='*60}
+                    综合评估与建议
+{'='*60}
+
+【选点适用性综合评估】
+
+基于无人机起降分析和建筑选址分析的结果，对该选点进行综合评估：
+
+1. 地形条件分析
+   - 海拔: {point_info['elevation']:.1f} 米
+   - 坡度: {point_info['slope']:.4f}
+   - 局部平均坡度: {point_info['local_avg_slope']:.4f}
+
+2. 无人机起降适用性
+   - 该点的坡度和海拔决定了其无人机起降的适用性
+   - 需要考虑周围障碍物、风速等环境因素
+
+3. 建筑建设适用性
+   - 针对{type_name}类型的建筑，需要评估地基条件
+   - 坡度对建设成本的影响需要专业勘察
+
+4. 综合兼容性评估
+   - 如果该点同时用于无人机起降和建筑建设，需要考虑：
+     * 安全距离要求
+     * 功能分区规划
+     * 噪音和隐私影响
+
+5. 建议事项
+   - 进行详细的工程地质勘察
+   - 评估当地无人机飞行管制规定
+   - 确认建筑许可和土地使用规划
+   - 考虑周边基础设施条件
+
+{'='*60}
+【数据来源说明】
+本报告基于选点的地形高程数据生成，结合了无人机起降和建筑选址的双重评估。
+{'='*60}
+"""
+        
+        return jsonify({
+            'success': True,
+            'analysis': comprehensive_analysis,
+            'point_info': point_info,
+            'drone_analysis': drone_analysis,
+            'construction_analysis': construction_analysis
+        })
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'success': False,
+            'message': str(e)
+        }), 500
+
 @app.route('/api/config/status', methods=['GET'])
 def get_config_status():
     """获取配置状态"""
@@ -830,7 +1074,7 @@ if __name__ == '__main__':
     print("地形地图生成器 - Web服务")
     print("=" * 60)
     print(f"输出目录: {os.path.abspath(Config.OUTPUT_DIR)}")
-    print(f"服务地址: http://localhost:5000")
+    print(f"服务地址: http://localhost:7000")
     print("=" * 60)
     
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='0.0.0.0', port=7000)
