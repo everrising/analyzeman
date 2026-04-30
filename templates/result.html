@@ -1815,6 +1815,7 @@
         let currentMapType = 'terrain';
         let currentZoom = 1;
         let originalScale = null;
+        let selectedPoints = [];
         
         async function loadResult() {
             const taskId = window.location.pathname.split('/').pop();
@@ -1939,6 +1940,7 @@
             document.getElementById('zoomLevel').textContent = `缩放: ${Math.round(currentZoom * 100)}%`;
             
             updateScaleDisplay();
+            updateSelectedPointsPosition();
         }
         
         function initWheelZoom() {
@@ -2602,10 +2604,6 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             selectedSiteType = null;
         }
         
-        function clearSelectedPoints() {
-            document.querySelectorAll('.selected-point').forEach(el => el.remove());
-        }
-        
         function addSelectedPoint(lat, lng, pointType) {
             const pixel = coordToPixel(lat, lng);
             if (!pixel) return;
@@ -2629,6 +2627,32 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             pointEl.appendChild(labelEl);
             
             mapWrapper.appendChild(pointEl);
+            
+            selectedPoints.push({
+                lat: lat,
+                lng: lng,
+                pointType: pointType,
+                element: pointEl
+            });
+        }
+        
+        function updateSelectedPointsPosition() {
+            selectedPoints.forEach(point => {
+                const pixel = coordToPixel(point.lat, point.lng);
+                if (pixel && point.element) {
+                    point.element.style.left = `${pixel.x}px`;
+                    point.element.style.top = `${pixel.y}px`;
+                }
+            });
+        }
+        
+        function clearSelectedPoints() {
+            selectedPoints.forEach(point => {
+                if (point.element && point.element.parentNode) {
+                    point.element.parentNode.removeChild(point.element);
+                }
+            });
+            selectedPoints = [];
         }
         
         function updateMouseCoord(event) {
