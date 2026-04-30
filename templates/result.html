@@ -2312,47 +2312,6 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             }
         }
         
-        function handleMapClick(event) {
-            if (!clickMode) return;
-            
-            const coord = pixelToCoord(event.clientX, event.clientY);
-            if (!coord) return;
-            
-            if (clickMode === 'path_start') {
-                clearSelectedPoints();
-                addSelectedPoint(coord.lat, coord.lng, 'start');
-                
-                document.getElementById('startLat').value = coord.lat.toFixed(6);
-                document.getElementById('startLng').value = coord.lng.toFixed(6);
-                
-                document.getElementById('clickModeText').textContent = '起点已选择，可继续选择终点或取消';
-                clickMode = null;
-                setTimeout(() => exitClickMode(), 1500);
-                
-            } else if (clickMode === 'path_end') {
-                clearSelectedPoints();
-                addSelectedPoint(coord.lat, coord.lng, 'end');
-                
-                document.getElementById('endLat').value = coord.lat.toFixed(6);
-                document.getElementById('endLng').value = coord.lng.toFixed(6);
-                
-                document.getElementById('clickModeText').textContent = '终点已选择';
-                clickMode = null;
-                setTimeout(() => exitClickMode(), 1500);
-                
-            } else if (clickMode && clickMode.startsWith('site_')) {
-                clearSelectedPoints();
-                addSelectedPoint(coord.lat, coord.lng, 'site');
-                
-                selectedSiteLat = coord.lat;
-                selectedSiteLng = coord.lng;
-                
-                document.getElementById('clickModeText').textContent = `已选择: 纬度 ${coord.lat.toFixed(4)}°, 经度 ${coord.lng.toFixed(4)}°`;
-                
-                showPointInfo(coord.lat, coord.lng);
-            }
-        }
-        
         function showPointInfo(lat, lng) {
             if (!resultData) return;
             
@@ -2596,7 +2555,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             }
             
             singlePointMode = 'drone';
-            clickMode = 'site_drone_auto';
+            clickMode = 'auto_drone';
             
             const mapWrapper = document.getElementById('mapWrapper');
             const guide = document.getElementById('droneSelectionGuide');
@@ -2616,7 +2575,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
             }
             
             singlePointMode = 'construction';
-            clickMode = 'site_construction_auto';
+            clickMode = 'auto_construction';
             
             const mapWrapper = document.getElementById('mapWrapper');
             const guide = document.getElementById('constructionSelectionGuide');
@@ -2699,7 +2658,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                     planPath();
                 }, 500);
                 
-            } else if (clickMode === 'site_drone_auto' || singlePointMode === 'drone') {
+            } else if (clickMode === 'auto_drone' || singlePointMode === 'drone') {
                 clearSelectedPoints();
                 addSelectedPoint(coord.lat, coord.lng, 'site');
                 
@@ -2718,7 +2677,7 @@ ${resultData.terrain_analysis || '暂无详细分析'}`;
                 
                 exitAllSelectionModes();
                 
-            } else if (clickMode === 'site_construction_auto' || singlePointMode === 'construction') {
+            } else if (clickMode === 'auto_construction' || singlePointMode === 'construction') {
                 clearSelectedPoints();
                 addSelectedPoint(coord.lat, coord.lng, 'site');
                 
